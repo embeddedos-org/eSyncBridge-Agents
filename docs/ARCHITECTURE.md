@@ -1,0 +1,40 @@
+# Architecture
+
+## Layers
+
+| Layer | Module | Job |
+|---|---|---|
+| AI core | `eos_agent/ai.py` | `ask(turns, system_prompt, use_tools)`: the only place that talks to the model. It runs Gemini with automatic function calling over the available tools. |
+| Registry | `eos_agent/tools.py` | Connectors and their tools. Decides which tools are available, based on which credentials are set and the write opt-in. |
+| Connectors | `eos_agent/connectors/` | Thin, validated clients for third-party APIs (Jira, Salesforce, GitHub and more). |
+| Surfaces | `eos_agent/adapters/`, `gateway/`, `mcp_server.py` | Convert a platform's input into `turns`, call the core, and send the reply back. |
+
+Surfaces never call third-party APIs directly; they go through the core and the registry. That keeps auth, validation and the write policy in one place.
+
+## Request flows
+
+**Slack.** A user @mentions the bot. The Socket Mode worker reads the thread history and calls `ai.ask`. Gemini may call tools such as `jira_search`, and the worker posts the reply in the thread.
+
+**Google Chat.** Google sends `POST /webhooks/google-chat` with a signed JWT. The gateway verifies the token, then `ai.ask` produces a reply, and the JSON response becomes the Chat message.
+
+**Jira.** An Automation rule sends `POST /webhooks/jira` with the issue key. The gateway checks the shared secret, fetches the issue, summarizes or triages it with the AI, and comments back on the issue.
+
+**MCP.** An MCP client calls `tools/call jira_search` on `/mcp`. The API key is checked, the registry tool runs, and the JSON result goes back to the client.
+
+## Adding a surface
+
+1. Create `eos_agent/adapters/<platform>.py`.
+2. Choose how it connects:
+   - **Webhook platforms** (Microsoft Teams, Discord interactions, WhatsApp, Zendesk): expose an `APIRouter`, verify the platform's signature or secret first, then include the router in `gateway/app.py:create_app()`.
+   - **Long-running bots** (Slack Socket Mode, Discord gateway, Telegram polling): give the adapter a `main()` and add a `worker` service to `render.yaml`.
+3. Convert the platform's messages into `[(role, text)]` and call `ai.ask()`.
+4. Add tests in `tests/` that mock `ai.ask`. The `fake_ai` fixture already does this.
+
+## Scaling and hardening roadmap
+
+- **Rate limiting** per API key, either in the gateway or at a proxy in front of it.
+- **Per-key scopes:** for example, a key that can only use read tools.
+- **Audit log** of tool calls (who, which tool, which arguments) to a database.
+- **Conversation memory** across platforms, keyed by user.
+- **Async job queue** for slow tools, replying later through each platform's API.
+- **More model providers:** add them behind `ai.ask` without changing any surface.
