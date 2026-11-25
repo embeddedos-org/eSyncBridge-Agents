@@ -1,0 +1,54 @@
+"""MCP server (MCP Python SDK 2.x) exposing every available connector tool plus `ask_eos_agent`.
+
+Two ways to run it:
+  * Remote (Streamable HTTP): mounted by the gateway at https://<gateway>/mcp, protected by EOS_API_KEYS.
+  * Local (stdio), e.g. for Claude Desktop or other MCP clients:  python -m eos_agent.mcp_server
+"""
+from __future__ import annotations
+
+from mcp.server.mcpserver import MCPServer
+from mcp.server.transport_security import TransportSecuritySettings
+from mcp.types import ToolAnnotations
+
+from . import __version__, ai, config, tools
+
+
+def build_server() -> MCPServer:
+    tools.load_all()
+    server = MCPServer(
+        "eos-agent",
+        version=__version__,
+        instructions="EoS tools for Jira, Salesforce, GitHub and other connected systems, plus the EoS AI assistant.",
+    )
+    for t in tools.available():
+        server.add_tool(
+            t.func,
+            name=t.name,
+            description=t.description,
+            annotations=ToolAnnotations(read_only_hint=not t.writes, destructive_hint=t.writes, open_world_hint=True),
+        )
+
+    def ask_eos_agent(question: str) -> str:
+        """Ask the EoS AI assistant a question. It can use the connected tools itself."""
+        return ai.ask([("user", question)]) or ""
+
+    server.add_tool(ask_eos_agent, name="ask_eos_agent", description=ask_eos_agent.__doc__)
+    return server
+
+
+def transport_security() -> TransportSecuritySettings:
+    """Host-header checks: MCP_ALLOWED_HOSTS, else Render's public hostname. Without either, rely on API keys."""
+    hosts = config.env_list("MCP_ALLOWED_HOSTS")
+    if not hosts and config.env("RENDER_EXTERNAL_HOSTNAME"):
+        hosts = [config.env("RENDER_EXTERNAL_HOSTNAME")]
+    if not hosts:
+        return TransportSecuritySettings(enable_dns_rebinding_protection=False)
+    return TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=hosts)
+
+
+def http_app(server: MCPServer):
+    return server.streamable_http_app(stateless_http=True, transport_security=transport_security())
+
+
+if __name__ == "__main__":
+    build_server().run()  # stdio transport
