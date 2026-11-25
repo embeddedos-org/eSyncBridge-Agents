@@ -1,0 +1,24 @@
+services:
+  # Slack: background worker (Socket Mode, no public URL)
+  - type: worker
+    name: eos-slack-gemini
+    runtime: python
+    plan: starter
+    buildCommand: pip install -r bots/slack-gemini/requirements.txt
+    startCommand: python bots/slack-gemini/app.py
+    envVars:
+      - key: SLACK_BOT_TOKEN
+        sync: false
+      - key: SLACK_APP_TOKEN
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+
+  # Future bots (Google Chat, Salesforce, Jira) are HTTP services. Add them as:
+  # - type: web
+  #   name: eos-jira-bot
+  #   runtime: python
+  #   buildCommand: pip install -r bots/jira/requirements.txt
+  #   startCommand: gunicorn --chdir bots/jira app:app
