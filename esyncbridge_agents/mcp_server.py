@@ -1,8 +1,8 @@
-"""MCP server (MCP Python SDK 2.x) exposing every available connector tool plus `ask_eos_agent`.
+"""MCP server (MCP Python SDK 2.x) exposing every available connector tool plus `ask_agent`.
 
 Two ways to run it:
-  * Remote (Streamable HTTP): mounted by the gateway at https://<gateway>/mcp, protected by EOS_API_KEYS.
-  * Local (stdio), e.g. for Claude Desktop or other MCP clients:  python -m eos_agent.mcp_server
+  * Remote (Streamable HTTP): mounted by the gateway at https://<gateway>/mcp, protected by AGENT_API_KEYS.
+  * Local (stdio), e.g. for Claude Desktop or other MCP clients:  python -m esyncbridge_agents.mcp_server
 """
 from __future__ import annotations
 
@@ -16,9 +16,9 @@ from . import __version__, ai, config, tools
 def build_server() -> MCPServer:
     tools.load_all()
     server = MCPServer(
-        "eos-agent",
+        "esyncbridge-agents",
         version=__version__,
-        instructions="EoS tools for Jira, Salesforce, GitHub and other connected systems, plus the EoS AI assistant.",
+        instructions="Tools for Jira, Salesforce, GitHub and other connected systems, plus the organization's AI assistant.",
     )
     for t in tools.available():
         server.add_tool(
@@ -28,11 +28,13 @@ def build_server() -> MCPServer:
             annotations=ToolAnnotations(read_only_hint=not t.writes, destructive_hint=t.writes, open_world_hint=True),
         )
 
-    def ask_eos_agent(question: str) -> str:
-        """Ask the EoS AI assistant a question. It can use the connected tools itself."""
+    def ask_agent(question: str) -> str:
+        """Ask the organization's AI assistant a question. It can use the connected tools itself."""
         return ai.ask([("user", question)]) or ""
 
-    server.add_tool(ask_eos_agent, name="ask_eos_agent", description=ask_eos_agent.__doc__)
+    server.add_tool(ask_agent, name="ask_agent", description=ask_agent.__doc__)
+    # Deprecated alias kept so MCP clients configured before the rename keep working.
+    server.add_tool(ask_agent, name="ask_eos_agent", description="Deprecated alias of ask_agent.")
     return server
 
 

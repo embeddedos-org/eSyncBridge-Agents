@@ -1,0 +1,94 @@
+"""Sync engine: dedup -> (optional agent) -> route -> render -> deliver with retries -> link ids -> log."""
+from __future__ import annotations
+
+import logging
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from .connectors.base import Connector, DeliveryError
+from .models import LABELS, CanonicalMessage, ChannelRef, OutboundMessage, Platform
+from .store import Store
+
+log = logging.getLogger(__name__)
+
+
+@dataclass
+class HandleResult:
+    status: str  # "duplicate" | "agent" | "routed" | "no_route"
+    delivered: list[ChannelRef] = field(default_factory=list)
+    failed: list[ChannelRef] = field(default_factory=list)
+
+
+class SyncEngine:
+    def __init__(self, store: Store, connectors: dict[Platform, Connector], agent=None,
+                 max_attempts: int = 3, sleep: Callable[[float], None] = time.sleep):
+        self.store = store
+        self.connectors = connectors
+        self.agent = agent
+        self.max_attempts = max_attempts
+        self.sleep = sleep
+
+    def handle(self, msg: CanonicalMessage) -> HandleResult:
+        group_id = self.store.claim_origin(msg)
+        if group_id is None:
+            return HandleResult("duplicate")  # webhook retry, or an echo of a copy we posted
+
+        source_conn = self.connectors.get(msg.platform)
+        author = source_conn.display_name(msg) if source_conn else (msg.sender_name or msg.sender_id)
+
+        if self.agent is not None and self.agent.should_answer(msg):
+            return self._answer_with_agent(msg, group_id, author)
+
+        targets = self.store.targets_for(msg.source)
+        if not targets:
+            return HandleResult("no_route")
+
+        text = msg.text + (" [attachment not synced]" if msg.has_attachments else "")
+        result = HandleResult("routed")
+        for dest in targets:
+            thread = None
+            if msg.thread_id:
+                thread = self.store.find_linked(msg.source, msg.thread_id, dest)
+            out = OutboundMessage(text=text, author=author, source_label=LABELS[msg.platform],
+                                  thread_id=thread, subject=msg.subject)
+            ok = self._deliver(group_id, msg.platform, dest, out)
+            (result.delivered if ok else result.failed).append(dest)
+        return result
+
+    def _deliver(self, group_id: str, source: Platform, dest: ChannelRef, out: OutboundMessage) -> bool:
+        conn = self.connectors.get(dest.platform)
+        if conn is None or not conn.can_send or not conn.is_configured():
+            self.store.record_delivery(group_id, source, dest, "skipped", None, 0, "connector not configured")
+            return False
+        attempt, error = 0, None
+        while attempt < self.max_attempts:
+            attempt += 1
+            try:
+                remote_id = conn.send(dest.channel_id, out)
+                if remote_id:
+                    self.store.link(group_id, dest, remote_id)
+                self.store.record_delivery(group_id, source, dest, "delivered", remote_id or None, attempt)
+                return True
+            except DeliveryError as e:
+                error = str(e)
+                if not e.retryable:
+                    break
+            except Exception as e:  # noqa: BLE001 - network errors etc. are retryable
+                error = f"{type(e).__name__}: {e}"
+            if attempt < self.max_attempts:
+                self.sleep(2 ** (attempt - 1))
+        log.warning("Delivery to %s:%s failed after %d attempt(s): %s", dest.platform, dest.channel_id, attempt, error)
+        self.store.record_delivery(group_id, source, dest, "failed", None, attempt, error)
+        return False
+
+    def _answer_with_agent(self, msg: CanonicalMessage, group_id: str, author: str) -> HandleResult:
+        """Agent replies go back to the asking channel only; they are never bridged elsewhere."""
+        reply = self.agent.answer(msg, author)
+        self.store.audit(f"{msg.platform}:{msg.sender_id}", "agent.ask", f"{msg.platform}:{msg.channel_id}")
+        dest = msg.source
+        threaded = msg.platform in (Platform.SLACK, Platform.WEBEX)
+        thread = (msg.thread_id or msg.message_id) if threaded else msg.thread_id
+        out = OutboundMessage(text=reply, author=self.agent.name, source_label="SyncBridge Agent", thread_id=thread)
+        ok = self._deliver(group_id, msg.platform, dest, out)
+        return HandleResult("agent", delivered=[dest] if ok else [], failed=[] if ok else [dest])

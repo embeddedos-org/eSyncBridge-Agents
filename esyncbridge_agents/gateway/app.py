@@ -1,4 +1,4 @@
-"""EoS Agent API gateway.
+"""eSyncBridge-Agents API gateway.
 
 One HTTPS service that fronts everything:
   GET  /healthz                    liveness (no auth)
@@ -10,8 +10,9 @@ One HTTPS service that fronts everything:
   POST /webhooks/jira              Jira Automation / webhook                    (shared secret)
   POST /webhooks/salesforce        Salesforce Flow / Apex callout               (shared secret)
   *    /mcp                        MCP server, Streamable HTTP                  (API key)
+  *    /sync/...                   SyncBridge message sync, if SYNCBRIDGE_ENABLED (see syncbridge/app.py)
 
-Run locally:  uvicorn eos_agent.gateway.app:app --reload
+Run locally:  uvicorn esyncbridge_agents.gateway.app:app --reload
 """
 from __future__ import annotations
 
@@ -28,7 +29,7 @@ from ..mcp_server import build_server, http_app
 from .auth import ApiKeyASGIMiddleware, require_api_key
 
 logging.basicConfig(level=config.env("LOG_LEVEL", "INFO"))
-log = logging.getLogger("eos_agent.gateway")
+log = logging.getLogger("esyncbridge_agents.gateway")
 
 
 class Message(BaseModel):
@@ -57,7 +58,7 @@ def create_app() -> FastAPI:
         async with mcp.session_manager.run():
             yield
 
-    app = FastAPI(title="EoS Agent Gateway", version=__version__, lifespan=lifespan)
+    app = FastAPI(title="eSyncBridge-Agents Gateway", version=__version__, lifespan=lifespan)
 
     @app.get("/healthz")
     def healthz() -> dict:
@@ -104,6 +105,12 @@ def create_app() -> FastAPI:
     app.include_router(google_chat.router)
     app.include_router(jira_webhook.router)
     app.include_router(salesforce_webhook.router)
+
+    if config.env_bool("SYNCBRIDGE_ENABLED"):
+        # Cross-platform message sync (Slack, Teams, Google Chat, Zoom, Webex, Outlook) at /sync.
+        from syncbridge.app import create_app as create_sync_app
+
+        app.mount("/sync", create_sync_app())
 
     # Mounted last so the routes above take priority. MCP lives at /mcp.
     app.mount("/", ApiKeyASGIMiddleware(http_app(mcp)))

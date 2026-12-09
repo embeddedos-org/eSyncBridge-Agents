@@ -4,10 +4,10 @@
 
 | Layer | Module | Job |
 |---|---|---|
-| AI core | `eos_agent/ai.py` | `ask(turns, system_prompt, use_tools)`: the only place that talks to the model. It runs Gemini with automatic function calling over the available tools. |
-| Registry | `eos_agent/tools.py` | Connectors and their tools. Decides which tools are available, based on which credentials are set and the write opt-in. |
-| Connectors | `eos_agent/connectors/` | Thin, validated clients for third-party APIs (Jira, Salesforce, GitHub and more). |
-| Surfaces | `eos_agent/adapters/`, `gateway/`, `mcp_server.py` | Convert a platform's input into `turns`, call the core, and send the reply back. |
+| AI core | `esyncbridge_agents/ai.py` | `ask(turns, system_prompt, use_tools)`: the only place that talks to the model. It runs Gemini with automatic function calling over the available tools. |
+| Registry | `esyncbridge_agents/tools.py` | Connectors and their tools. Decides which tools are available, based on which credentials are set and the write opt-in. |
+| Connectors | `esyncbridge_agents/connectors/` | Thin, validated clients for third-party APIs (Jira, Salesforce, GitHub and more). |
+| Surfaces | `esyncbridge_agents/adapters/`, `gateway/`, `mcp_server.py` | Convert a platform's input into `turns`, call the core, and send the reply back. |
 
 Surfaces never call third-party APIs directly; they go through the core and the registry. That keeps auth, validation and the write policy in one place.
 
@@ -23,7 +23,7 @@ Surfaces never call third-party APIs directly; they go through the core and the 
 
 ## Adding a surface
 
-1. Create `eos_agent/adapters/<platform>.py`.
+1. Create `esyncbridge_agents/adapters/<platform>.py`.
 2. Choose how it connects:
    - **Webhook platforms** (Microsoft Teams, Discord interactions, WhatsApp, Zendesk): expose an `APIRouter`, verify the platform's signature or secret first, then include the router in `gateway/app.py:create_app()`.
    - **Long-running bots** (Slack Socket Mode, Discord gateway, Telegram polling): give the adapter a `main()` and add a `worker` service to `render.yaml`.

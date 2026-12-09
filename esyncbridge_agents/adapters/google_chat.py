@@ -2,8 +2,9 @@
 
 Google Cloud Console -> Google Chat API -> Configuration:
   * Connection: HTTP endpoint URL = https://<gateway>/webhooks/google-chat
-  * Authentication audience: "HTTP endpoint URL" (set GOOGLE_CHAT_AUDIENCE to that same URL)
-    or "Project number" (set GOOGLE_CHAT_AUDIENCE to the project number).
+  * Authentication audience: "Project number" (set GOOGLE_CHAT_AUDIENCE to the project number; recommended)
+    or "HTTP endpoint URL" (set GOOGLE_CHAT_AUDIENCE to that URL, and GOOGLE_CHAT_TOKEN_EMAIL to the exact
+    service-account email Google signs with for your app, e.g. the Workspace add-ons service agent).
   * Visibility: your Workspace domain, so everyone at the organization can add the app.
 
 Every request carries a Google-signed bearer token; it is verified before anything runs.
@@ -38,7 +39,10 @@ def verify_google_token(authorization: str | None) -> None:
         if audience.startswith("http"):
             # Audience = endpoint URL: Google-signed OIDC token for the add-on / Chat service account.
             claims = id_token.verify_oauth2_token(token, g_requests.Request(), audience=audience)
-            if not claims.get("email", "").endswith("gserviceaccount.com"):
+            # Exact match: any Google Cloud service account can mint a Google-signed ID token for any audience,
+            # so a "*.gserviceaccount.com" suffix check would accept tokens from anyone's project.
+            expected = config.env("GOOGLE_CHAT_TOKEN_EMAIL", CHAT_ISSUER)
+            if claims.get("email") != expected or not claims.get("email_verified", False):
                 raise ValueError("unexpected token email")
         else:
             # Audience = project number: JWT signed by chat@system.gserviceaccount.com.
@@ -73,7 +77,7 @@ async def google_chat_event(request: Request, authorization: str | None = Header
     event = await request.json()
     text, addon = extract_text(event)
     if event.get("type") == "ADDED_TO_SPACE":
-        return build_response("Hi! I'm the EoS Agent. Mention me or send me a message to ask a question.", False)
+        return build_response(f"Hi! I'm {config.agent_name()}. Mention me or send me a message to ask a question.", False)
     if not text:
         return {}
     try:

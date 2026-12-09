@@ -3,7 +3,7 @@
 Jira -> Project settings -> Automation -> rule (e.g. "Issue created") -> action "Send web request":
   URL:     https://<gateway>/webhooks/jira
   Method:  POST
-  Headers: X-EoS-Webhook-Secret: <JIRA_WEBHOOK_SECRET>
+  Headers: X-Webhook-Secret: <JIRA_WEBHOOK_SECRET>
   Body:    {"issue_key": "{{issue.key}}", "action": "triage"}
 
 Actions: summarize | triage | reply (reply uses "question" from the body).
@@ -42,8 +42,9 @@ class JiraEvent(BaseModel):
 
 
 @router.post("/webhooks/jira")
-def jira_event(event: JiraEvent, x_eos_webhook_secret: str | None = Header(default=None)) -> dict:
-    require_shared_secret("JIRA_WEBHOOK_SECRET", x_eos_webhook_secret)
+def jira_event(event: JiraEvent, x_webhook_secret: str | None = Header(default=None),
+    x_eos_webhook_secret: str | None = Header(default=None)) -> dict:
+    require_shared_secret("JIRA_WEBHOOK_SECRET", x_webhook_secret or x_eos_webhook_secret)  # legacy header
     if not all(config.env(v) for v in ("JIRA_BASE_URL", "JIRA_EMAIL", "JIRA_API_TOKEN")):
         raise HTTPException(503, "Jira connector is not configured")
     issue = jira.jira_get_issue(event.issue_key)
@@ -53,6 +54,6 @@ def jira_event(event: JiraEvent, x_eos_webhook_secret: str | None = Header(defau
     answer = ai.ask([("user", prompt)], use_tools=False) or ""
     result = {"issue_key": event.issue_key, "action": event.action, "text": answer}
     if event.post_comment and answer:
-        jira.jira_add_comment(event.issue_key, f"[EoS Agent - {event.action}]\n{answer}")
+        jira.jira_add_comment(event.issue_key, f"[{config.agent_name()} - {event.action}]\n{answer}")
         result["commented"] = True
     return result

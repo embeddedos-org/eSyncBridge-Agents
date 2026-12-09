@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-eos-agents — Google Workspace audit-log poller.
+eSyncBridge-Agents — Google Workspace audit-log poller.
 
 Pulls Admin SDK Reports API activity streams (login, token, admin, saml, drive)
 on each run and writes normalized events into BigQuery. Designed to run as a
@@ -8,7 +8,7 @@ Cloud Run Job triggered by Cloud Scheduler (e.g. every 15 minutes).
 
 Auth model (NO KEY FILE):
   The Cloud Run job runs AS the service account
-  audit-ingest@crafty-student-509000-i5.iam.gserviceaccount.com. That SA has
+  audit-ingest@<project>.iam.gserviceaccount.com. That SA has
   domain-wide delegation for scope admin.reports.audit.readonly. To call the
   Reports API it must impersonate a Workspace admin (IMPERSONATE_ADMIN). We do
   that WITHOUT a key by having the SA self-sign a JWT via the IAM Credentials
@@ -16,9 +16,9 @@ Auth model (NO KEY FILE):
   roles/iam.serviceAccountTokenCreator on itself (granted in deploy.sh).
 
 Env vars (all set by deploy.sh):
-  GCP_PROJECT          e.g. crafty-student-509000-i5
-  RUNTIME_SA_EMAIL     audit-ingest@crafty-student-509000-i5.iam.gserviceaccount.com
-  IMPERSONATE_ADMIN    an admin to impersonate, e.g. srikanth@embeddedos.org
+  GCP_PROJECT          your GCP project id
+  RUNTIME_SA_EMAIL     audit-ingest@<project>.iam.gserviceaccount.com
+  IMPERSONATE_ADMIN    an admin to impersonate, e.g. reports-bot@example.com
   BQ_DATASET           default: audit
   BQ_EVENTS_TABLE      default: events
   BQ_CHECKPOINT_TABLE  default: checkpoints
@@ -34,9 +34,9 @@ import os
 import google.auth
 from google.auth import iam
 from google.auth.transport.requests import Request
+from google.cloud import bigquery
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
-from google.cloud import bigquery
 
 SCOPES = ["https://www.googleapis.com/auth/admin.reports.audit.readonly"]
 TOKEN_URI = "https://oauth2.googleapis.com/token"
@@ -85,8 +85,8 @@ def get_checkpoint(app: str) -> str:
     if rows and rows[0]["last_ts"]:
         start = rows[0]["last_ts"] - dt.timedelta(minutes=OVERLAP)
     else:
-        start = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=LOOKBACK_HOURS)
-    return start.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        start = dt.datetime.now(dt.UTC) - dt.timedelta(hours=LOOKBACK_HOURS)
+    return start.astimezone(dt.UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
 def set_checkpoint(app: str, ts_iso: str):
@@ -122,7 +122,7 @@ def normalize(item: dict, app: str) -> dict:
         "event_name": ev.get("name"),
         "params_json": json.dumps(ev.get("parameters", [])),
         "raw_json": json.dumps(item),
-        "ingested_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "ingested_at": dt.datetime.now(dt.UTC).isoformat(),
     }
 
 
@@ -169,7 +169,7 @@ def main():
     for app in STREAMS:
         try:
             total += poll_stream(svc, app)
-        except Exception as e:  # one bad stream shouldn't kill the rest
+        except Exception as e:  # noqa: BLE001 - one bad stream shouldn't kill the rest
             print(f"[{app}] ERROR: {e}")
     print(f"done: {total} events across {len(STREAMS)} streams")
 

@@ -1,6 +1,6 @@
 """Slack adapter: @mentions (answered in a thread) and DMs, over Socket Mode (no public URL).
 
-Run:  python -m eos_agent.adapters.slack_bot
+Run:  python -m esyncbridge_agents.adapters.slack_bot
 Env:  SLACK_BOT_TOKEN (xoxb-), SLACK_APP_TOKEN (xapp-), GEMINI_API_KEY
 """
 from __future__ import annotations
