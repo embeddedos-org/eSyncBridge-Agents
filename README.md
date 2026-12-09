@@ -1,8 +1,9 @@
 # eSyncBridge-Agents
 
 **Free, open-source, self-hosted chat interoperability.** Keep conversations in sync across **Slack, Microsoft
-Teams, Google Chat, Webex, Zoom Team Chat and Outlook**, and give your organization **AI agents** that answer in
-every one of those places, plus a REST API and an MCP server.
+Teams, Google Chat, Webex, Zoom Team Chat and Outlook**, run **multiple AI agents** (HR, support, engineering, …)
+that answer in every one of those places, and plug in **any number of MCP servers**: their tools become available
+to your agents, your REST API and your own MCP endpoint.
 
 [![License: Apache-2.0 OR MIT](https://img.shields.io/badge/license-Apache--2.0%20OR%20MIT-blue)](#license)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
@@ -23,6 +24,7 @@ Formerly `eos-agents`; the old GitHub URL redirects here.
 - [What you get](#what-you-get)
 - [Platform support matrix](#platform-support-matrix)
 - [How it compares](#how-it-compares)
+- [Agents and MCP servers](#agents-and-mcp-servers)
 - [How it works](#how-it-works)
 - [Quick start](#quick-start)
 - [HTTP API](#http-api)
@@ -37,7 +39,7 @@ Formerly `eos-agents`; the old GitHub URL redirects here.
 | Part | Package | What it does |
 |---|---|---|
 | **SyncBridge** | `syncbridge/` | Two-way message sync between mapped channels. Signature-verified webhooks, dedup and loop prevention, thread mapping where the platform allows it, retries, delivery and audit logs. **Message bodies are never stored.** |
-| **Agents** | `esyncbridge_agents/` | One AI core with pluggable tool connectors (Jira, Salesforce, GitHub, …), exposed as Slack and Google Chat bots, a REST gateway and an MCP server. Answers `!ask` questions inside bridged channels. |
+| **Agents** | `esyncbridge_agents/` | **Multiple named agents** on one AI core, each with its own prompt and tool allow-list. Tools come from built-in connectors (Jira, Salesforce, GitHub) and from **external MCP servers**. Exposed as Slack and Google Chat bots, a REST gateway and an MCP server; answer `!ask` / `!<agent>` inside bridged channels. |
 | **Audit ingest** | `services/audit_ingest/` | Optional Google Workspace audit-log poller (Admin SDK Reports API to BigQuery). |
 
 Everything runs as **one container**. Every platform, connector and feature is **off until you configure it**.
@@ -53,7 +55,7 @@ What the code in this repository does today (v0.1). ✅ supported · ⚠️ part
 | Thread / reply mapping | ✅ both ways | ⚠️ Teams replies → others; not into Teams ³ | ✅ | ✅ | ⚠️ experimental ² | n/a |
 | Edits, deletes, reactions | ❌ | ❌ | ❌ | ❌ | ❌ | n/a |
 | Files / attachments | ❌ (a note is added) | ❌ | ❌ | ❌ | ❌ | ❌ |
-| `!ask` AI agent in channel | ✅ | ✅ | ✅ | ✅ | ⚠️ ² | n/a |
+| AI agents in channel (`!ask`, `!<agent>`) | ✅ | ✅ | ✅ | ✅ | ⚠️ ² | n/a |
 | Inbound authenticity check | HMAC + timestamp | `clientState` | Google-signed token, exact signer | HMAC | HMAC + timestamp | `clientState` |
 
 ¹ A platform rule for HTTP Chat apps and Webex bots in group spaces. ² Signatures follow Zoom's documented scheme,
@@ -74,7 +76,9 @@ Vendor products change often, so check each vendor's site before you decide.
 | Platforms | Slack, Teams, Google Chat, Webex, Zoom (exp.), Outlook (in) | Slack, Teams, Google Chat, Zoom Team Chat, Webex ᵃ | Includes Google Chat ↔ Slack ᵇ | Slack ↔ Teams (inferred) ᶜ | Slack ↔ Google Chat ᵈ | Whatever you build |
 | Who holds your messages in transit | Your server only | Vendor | Vendor | Vendor | Vendor | You |
 | Message bodies stored | Never | — | — | — | — | Your choice |
-| Built-in AI agents + MCP server | ✅ | — | — | — | — | ❌ |
+| Multiple AI agents built in | ✅ | — | — | — | — | ❌ |
+| MCP server (expose tools) | ✅ | — | — | — | — | ❌ |
+| MCP client (use other MCP servers' tools) | ✅ | — | — | — | — | ❌ |
 | Compliance paperwork (BAA, attestations) | ❌ (you run it; your controls apply) | HIPAA BAA available ᵃ | — | — | — | ❌ |
 | Vendor support / SLA | Community | ✅ customer success contact ᵃ | — | — | — | ❌ |
 | Edits, files, reactions sync | ❌ not yet | — | — | — | — | Up to you |
@@ -92,6 +96,54 @@ and Slack interoperability with Mio". ᶜ Inferred only from the "slack to teams
   documents such as a BAA, and you have the budget.
 - **Build it yourself:** you need one narrow flow. Starting from this repo is usually faster than starting from
   scratch, because the hard parts (verification, dedup, loop prevention, thread mapping) are done and tested.
+
+## Agents and MCP servers
+
+One service, many channels, many agents, many MCP servers:
+
+```
+  channels                     agents (AGENTS_JSON)                 tools
+  Slack · Teams · Google ──►   default   (all tools)         ──►    built-in: Jira · Salesforce · GitHub
+  Chat · Webex · Zoom          hr        (no tools)                 MCP server "linear":  linear__*
+  REST /v1/chat {"agent"}      support   (zendesk__*)               MCP server "files":   files__*
+  MCP ask_agent(agent=…)       eng       (github_*, linear__*)      … any number of MCP servers (MCP_SERVERS)
+```
+
+**Define agents** with `AGENTS_JSON` (or `AGENTS_FILE`). Each has a name, prompt, tool allow-list (glob
+patterns) and, optionally, the bridged channels where it may answer:
+
+```json
+[
+  {"name": "hr", "description": "HR policies", "system_prompt": "You are the HR assistant for Example Corp.",
+   "tools": [], "channels": ["slack:C0HR"]},
+  {"name": "eng", "description": "Engineering", "tools": ["github_*", "jira_*", "linear__*"]}
+]
+```
+
+**Add MCP servers** with `MCP_SERVERS` (or `MCP_SERVERS_FILE`). Remote servers use Streamable HTTP; local ones
+run over stdio. Header values come from env vars, never inline:
+
+```json
+[
+  {"name": "linear", "url": "https://mcp.example.com/mcp", "headers_env": {"Authorization": "LINEAR_MCP_AUTH"},
+   "tools": ["list_*", "get_*"]},
+  {"name": "files", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "/srv/docs"]}
+]
+```
+
+Each discovered tool is registered as `<server>__<tool>`. That makes it usable by any agent whose allow-list
+matches, listed at `/v1/tools`, and **re-exported through this service's own `/mcp`**, so one MCP endpoint
+aggregates all your servers. Tools are treated as *write* tools (hidden until `ALLOW_WRITE_TOOLS=true`) unless the
+server marks them read-only or you set `"read_only": true`.
+
+**Use an agent from anywhere:**
+
+| Surface | How |
+|---|---|
+| Bridged channel | `!ask <question>` (default agent) or `!hr <question>` (named agent) |
+| REST | `POST /v1/chat {"agent": "hr", "messages": [...]}` · list: `GET /v1/agents` · MCP servers: `GET /v1/mcp-servers` |
+| MCP | `ask_agent(question, agent="hr")` · `list_agents()` · every connector and MCP-server tool |
+| Slack / Google Chat bots | the default agent |
 
 ## How it works
 
@@ -160,7 +212,8 @@ Per-platform app setup (scopes, webhook URLs, subscriptions): **[docs/SYNCBRIDGE
 | GET | `/healthz` | public | Health check |
 | GET | `/v1/connectors`, `/v1/tools` | `AGENT_API_KEYS` | Agent connectors and tools |
 | POST | `/v1/tools/{name}` | `AGENT_API_KEYS` | Call one tool |
-| POST | `/v1/chat` | `AGENT_API_KEYS` | Ask the agent |
+| POST | `/v1/chat` | `AGENT_API_KEYS` | Ask an agent (`"agent"` field; default `default`) |
+| GET | `/v1/agents`, `/v1/mcp-servers` | `AGENT_API_KEYS` | Configured agents; external MCP servers and their tools |
 | ANY | `/mcp` | `AGENT_API_KEYS` | MCP server (Streamable HTTP) |
 | POST | `/webhooks/google-chat`, `/webhooks/jira`, `/webhooks/salesforce` | platform-signed / shared secret | Agent bots and automations |
 | POST | `/sync/webhooks/{slack,teams,google_chat,zoom,webex,outlook}` | platform signature / token | SyncBridge inbound events |
@@ -177,8 +230,8 @@ Per-platform app setup (scopes, webhook URLs, subscriptions): **[docs/SYNCBRIDGE
   "env": { "GEMINI_API_KEY": "...", "JIRA_BASE_URL": "...", "JIRA_EMAIL": "...", "JIRA_API_TOKEN": "..." } } } }
 ```
 
-The assistant is the MCP tool `ask_agent` (`ask_eos_agent` remains as a deprecated alias). Each configured
-connector adds its own tools.
+MCP tools exposed: `ask_agent(question, agent)`, `list_agents()`, every configured connector tool, and every tool
+discovered on your external MCP servers (`<server>__<tool>`). `ask_eos_agent` remains as a deprecated alias.
 
 ## Deploy
 
@@ -196,8 +249,11 @@ connector adds its own tools.
 - Message bodies are never written to disk; logs hold ids and statuses and are purged after `SYNCBRIDGE_RETENTION_DAYS`.
 - Bridged text is escaped so it cannot trigger `@channel` / `@all` on the destination.
 - Outlook bridges sender + subject only unless you opt in to previews.
-- Agents are off by default, allow-listed per channel, treat chat text as untrusted data, and run without tools
-  unless you enable them; write tools need `ALLOW_WRITE_TOOLS=true`.
+- Agents are off by default in bridged channels, allow-listed per channel, treat chat text as untrusted data, and
+  run without tools unless you enable them; write tools need `ALLOW_WRITE_TOOLS=true`.
+- Each agent can only call the tools its allow-list matches; calls to other tools are refused, not executed.
+- External MCP servers: https only (http only for localhost), header secrets from env vars, optional tool
+  allow-list, results size-capped. Their output is treated as untrusted input to the model.
 - Legacy env names from `eos-agents` (`EOS_API_KEYS`, `EOS_AGENT_URL`, `EOS_AGENT_API_KEY`) and the
   `X-EoS-Webhook-Secret` header still work.
 
@@ -212,7 +268,7 @@ GitHub's "Report a vulnerability".
 | Admin dashboard with Google / Microsoft sign-in (OIDC) and group-based roles | planned |
 | Directory sync and cross-platform identity mapping | planned |
 | Edits, deletions, reactions and attachments | planned |
-| Agent profiles (HR, support, engineering…), approvals for write actions, local-model backend | planned |
+| Human approval step for write actions; local-model backend | planned |
 
 Details: [docs/DESIGN.md](docs/DESIGN.md#6-roadmap). Contributions are welcome.
 

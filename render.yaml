@@ -11,6 +11,10 @@ envVarGroups:
         value: "false"
       - key: ORG_NAME              # shown in the assistant's default system prompt
         sync: false
+      - key: AGENTS_JSON           # optional: named agents with their own prompts and tool allow-lists
+        sync: false
+      - key: MCP_SERVERS           # optional: external MCP servers whose tools the agents may use
+        sync: false
 
 services:
   # API gateway + MCP server + Google Chat / Jira / Salesforce webhooks

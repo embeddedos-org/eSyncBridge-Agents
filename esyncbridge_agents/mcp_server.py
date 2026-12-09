@@ -10,7 +10,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 
-from . import __version__, ai, config, tools
+from . import __version__, agents, config, tools
 
 
 def build_server() -> MCPServer:
@@ -28,11 +28,19 @@ def build_server() -> MCPServer:
             annotations=ToolAnnotations(read_only_hint=not t.writes, destructive_hint=t.writes, open_world_hint=True),
         )
 
-    def ask_agent(question: str) -> str:
-        """Ask the organization's AI assistant a question. It can use the connected tools itself."""
-        return ai.ask([("user", question)]) or ""
+    def ask_agent(question: str, agent: str = "default") -> str:
+        """Ask one of the organization's AI agents a question (see list_agents). It can use its allowed tools."""
+        if agents.get(agent) is None:
+            return f"Unknown agent '{agent}'. Available: {', '.join(agents.all_agents())}"
+        return agents.ask(agent, [("user", question)]) or ""
+
+    def list_agents() -> list[dict]:
+        """List the AI agents available through ask_agent, with their descriptions and tool scopes."""
+        return [a.to_dict() for a in agents.all_agents().values()]
 
     server.add_tool(ask_agent, name="ask_agent", description=ask_agent.__doc__)
+    server.add_tool(list_agents, name="list_agents", description=list_agents.__doc__,
+                    annotations=ToolAnnotations(read_only_hint=True))
     # Deprecated alias kept so MCP clients configured before the rename keep working.
     server.add_tool(ask_agent, name="ask_eos_agent", description="Deprecated alias of ask_agent.")
     return server

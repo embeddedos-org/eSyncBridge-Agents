@@ -4,6 +4,8 @@ One HTTPS service that fronts everything:
   GET  /healthz                    liveness (no auth)
   GET  /v1/connectors              which third-party systems are connected      (API key)
   GET  /v1/tools                   tools the agent can use                      (API key)
+  GET  /v1/agents                  named agents (AGENTS_JSON)                   (API key)
+  GET  /v1/mcp-servers             external MCP servers and their tools          (API key)
   POST /v1/tools/{name}            call one tool directly                       (API key)
   POST /v1/chat                    ask the agent (it may use tools)             (API key)
   POST /webhooks/google-chat       Google Chat app endpoint                     (Google-signed JWT)
@@ -23,7 +25,7 @@ from typing import Any, Literal
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
-from .. import __version__, ai, config, tools
+from .. import __version__, agents, ai, config, mcp_client, tools
 from ..adapters import google_chat, jira_webhook, salesforce_webhook
 from ..mcp_server import build_server, http_app
 from .auth import ApiKeyASGIMiddleware, require_api_key
@@ -41,11 +43,13 @@ class ChatRequest(BaseModel):
     messages: list[Message] = Field(min_length=1)
     use_tools: bool = True
     system_prompt: str | None = None
+    agent: str | None = Field(default=None, description="Agent name from GET /v1/agents (default: 'default')")
 
 
 class ChatResponse(BaseModel):
     reply: str | None
     model: str
+    agent: str = "default"
 
 
 def create_app() -> FastAPI:
@@ -92,15 +96,26 @@ def create_app() -> FastAPI:
             log.exception("Tool %s failed", name)
             raise HTTPException(502, f"Tool '{name}' failed: {e}") from e
 
+    @app.get("/v1/agents", dependencies=[Depends(require_api_key)])
+    def list_agents() -> list[dict]:
+        return [a.to_dict() for a in agents.all_agents().values()]
+
+    @app.get("/v1/mcp-servers", dependencies=[Depends(require_api_key)])
+    def list_mcp_servers() -> list[dict]:
+        return mcp_client.status()
+
     @app.post("/v1/chat", response_model=ChatResponse, dependencies=[Depends(require_api_key)])
     def chat(req: ChatRequest) -> ChatResponse:
+        agent = agents.get(req.agent)
+        if agent is None:
+            raise HTTPException(404, f"Unknown agent '{req.agent}'")
         turns = [("model" if m.role != "user" else "user", m.content) for m in req.messages]
         try:
-            reply = ai.ask(turns, system_prompt=req.system_prompt, use_tools=req.use_tools)
+            reply = agents.ask(agent.name, turns, use_tools=req.use_tools, system_prompt=req.system_prompt)
         except Exception as e:
             log.exception("Chat failed")
             raise HTTPException(502, f"AI call failed: {e}") from e
-        return ChatResponse(reply=reply, model=ai.model_name())
+        return ChatResponse(reply=reply, model=ai.model_name(), agent=agent.name)
 
     app.include_router(google_chat.router)
     app.include_router(jira_webhook.router)

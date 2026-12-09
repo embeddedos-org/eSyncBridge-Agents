@@ -51,7 +51,9 @@ def test_local_backend_uses_ai_core_without_tools(fake_ai):
     reply = AgentBridge(agents.local_ask, {"slack:C1"}).answer(make_msg(text="!ask who are you"), "Ada")
     assert reply == "fake answer"
     call = fake_ai[0]
-    assert call["use_tools"] is False and call["system_prompt"] == agents.SYSTEM_PROMPT
+    assert call["use_tools"] is False
+    # the agent keeps its own prompt; the untrusted-input guard is appended
+    assert call["system_prompt"].startswith("You are eSyncBridge Agent") and call["system_prompt"].endswith(agents.GUARD)
     assert "<untrusted_message>\nwho are you\n</untrusted_message>" in call["turns"][0][1]
 
 

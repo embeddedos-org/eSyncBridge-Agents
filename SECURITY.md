@@ -17,6 +17,8 @@ public issue.
 | Over-broad mail access | Outlook bridges sender + subject only by default; restrict `Mail.Read` with an Exchange application access policy. |
 | Admin API abuse | Separate key sets: `SYNCBRIDGE_API_KEYS` (sync admin) and `AGENT_API_KEYS` (agents); constant-time comparison; admin actions audited with a key fingerprint, never the key. |
 | Prompt injection via chat | Agents are off by default and allow-listed per channel; chat text is wrapped as untrusted data; tool use is off unless `AGENT_USE_TOOLS=true`; write tools need `ALLOW_WRITE_TOOLS=true`; only the question is sent, never history. This reduces risk but cannot eliminate it. |
+| Agent overreach | Each agent only receives the tools its allow-list matches; a call to any other tool is refused and reported back to the model, never executed. A per-call tool budget (`MAX_TOOL_CALLS`) limits loops. |
+| Untrusted external MCP servers | https only (http only for localhost); header secrets come from env vars, never config text; optional per-server tool allow-list; tools default to *write* (hidden until `ALLOW_WRITE_TOOLS=true`) unless marked read-only; results capped at 20,000 characters; one failing server never blocks the others. Tool output is still untrusted input to the model, so only connect servers you trust. Stdio servers run as subprocesses with only the env vars you pass through. |
 | Secret leakage | Secrets only via environment variables; `.env` is gitignored; run `gitleaks git . --redact` before releases. |
 
 ## Operator checklist

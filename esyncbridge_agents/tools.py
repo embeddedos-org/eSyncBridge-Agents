@@ -1,6 +1,7 @@
 """Tool registry shared by every surface (bots, gateway, MCP).
 
-A connector module registers plain Python functions with @tool(...). The same function is then:
+A connector module registers plain Python functions with @tool(...). Tools discovered on external MCP servers
+(see mcp_client.py) are registered with register_tool() and carry their JSON schema. Every tool is then:
   * offered to Gemini for function calling,
   * listed and callable through the gateway at /v1/tools,
   * exposed as an MCP tool at /mcp.
@@ -23,8 +24,13 @@ class Tool:
     connector: str
     writes: bool
     description: str
+    schema: dict[str, Any] | None = None  # JSON schema for tools from external MCP servers
 
     def parameters(self) -> dict[str, dict[str, Any]]:
+        if self.schema is not None:
+            props = self.schema.get("properties") or {}
+            required = set(self.schema.get("required") or [])
+            return {k: {"type": (v or {}).get("type", "any"), "required": k in required} for k, v in props.items()}
         params = {}
         for p in inspect.signature(self.func).parameters.values():
             annotation = p.annotation
@@ -70,6 +76,20 @@ def tool(connector: str, writes: bool = False):
     return decorator
 
 
+def register_tool(t: Tool) -> None:
+    """Register a prebuilt tool (used for tools discovered on external MCP servers)."""
+    if t.name in _TOOLS:
+        raise ValueError(f"Duplicate tool name: {t.name}")
+    _TOOLS[t.name] = t
+
+
+def unregister_connector(name: str) -> None:
+    """Remove a connector and all its tools (used when re-discovering an external MCP server)."""
+    _CONNECTORS.pop(name, None)
+    for tool_name in [n for n, t in _TOOLS.items() if t.connector == name]:
+        del _TOOLS[tool_name]
+
+
 def connectors() -> list[Connector]:
     return list(_CONNECTORS.values())
 
@@ -89,6 +109,16 @@ def available(include_writes: bool | None = None) -> list[Tool]:
     return out
 
 
+def all_tools() -> list[Tool]:
+    """Every registered tool, configured or not (for status pages)."""
+    return list(_TOOLS.values())
+
+
+def get_any(name: str) -> Tool | None:
+    """A registered tool by name, regardless of configuration or write opt-in."""
+    return _TOOLS.get(name)
+
+
 def get(name: str) -> Tool | None:
     t = _TOOLS.get(name)
     return t if t and t in available() else None
@@ -102,5 +132,7 @@ def call(name: str, arguments: dict[str, Any] | None = None) -> Any:
 
 
 def load_all() -> None:
-    """Import every connector so its tools register. Safe to call more than once."""
-    from . import connectors  # noqa: F401
+    """Import every connector and discover external MCP servers so their tools register. Safe to call repeatedly."""
+    from . import connectors, mcp_client  # noqa: F401
+
+    mcp_client.load()

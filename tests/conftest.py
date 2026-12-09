@@ -32,8 +32,9 @@ def auth():
 def fake_ai(monkeypatch):
     calls = []
 
-    def fake_ask(turns, system_prompt=None, use_tools=True):
-        calls.append({"turns": turns, "system_prompt": system_prompt, "use_tools": use_tools})
+    def fake_ask(turns, system_prompt=None, use_tools=True, tool_filter=None):
+        calls.append({"turns": turns, "system_prompt": system_prompt, "use_tools": use_tools,
+                      "tool_filter": tool_filter})
         return "fake answer"
 
     from esyncbridge_agents import ai

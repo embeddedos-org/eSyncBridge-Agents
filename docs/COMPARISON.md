@@ -75,6 +75,8 @@ Google Chat space message needs the Workspace Events API (roadmap).
 | Bridges as config (`SYNCBRIDGE_BRIDGES_JSON`) | ✅ | `store.seed_bridges` |
 | `!ask` AI agent in allow-listed channels | ✅ | `syncbridge/agents.py` |
 | Agent REST API, MCP server, Slack and Google Chat bots | ✅ | `esyncbridge_agents/` |
+| Multiple named agents with per-agent prompt, tool allow-list and channel scope | ✅ | `esyncbridge_agents/agents.py` |
+| MCP client: use tools from any number of external MCP servers (HTTP or stdio), re-exported via `/mcp` | ✅ | `esyncbridge_agents/mcp_client.py` |
 | Edits, deletions, reactions | ❌ planned | — |
 | Files / attachments | ❌ planned | — |
 | Cross-platform identity mapping | ❌ planned | — |

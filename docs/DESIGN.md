@@ -92,12 +92,17 @@ SCIM provisioning into Slack, Zoom, Webex and others are already done by Google 
 target product's plan supports it). Rebuilding that would add risk without adding capability. eSyncBridge-Agents
 reads the directory and reports.
 
-### 3.6 Organization agents **[partly built]**
-- Built: one shared agent (AI core + tools) on Slack, Google Chat, REST, MCP and every bridged platform.
-- Planned: agent profiles (`hr`, `support`, `engineering`, …), each with its own system prompt, tool allow-list
-  and IdP-group audience; auto-created from a config file when the admin enables them. Human approval for write
-  actions (the agent proposes, an approver clicks confirm in chat). Agent-to-agent calls only through the same tool
-  registry and audit log.
+### 3.6 Organization agents and MCP servers **[built, approvals planned]**
+- Built: multiple named agents (`AGENTS_JSON`), each with its own system prompt, tool allow-list (glob patterns)
+  and optional channel restriction, reachable from bridged channels (`!<agent>`), REST (`"agent"`) and MCP
+  (`ask_agent(agent=…)`).
+- Built: MCP client. External MCP servers (`MCP_SERVERS`, Streamable HTTP or stdio) are discovered at startup;
+  their tools join the shared registry as `<server>__<tool>`, so agents can use them and this service's own `/mcp`
+  re-exports them as an aggregator.
+- Built: explicit tool-calling loop in the AI core (per-agent tool scoping, tool budget, errors returned to the
+  model instead of raised).
+- Planned: IdP-group audiences per agent (after directory sync), human approval for write actions (the agent
+  proposes, an approver confirms in chat), and audit entries for every tool call.
 
 ## 4. Data model (SQLite, `syncbridge/store.py`) **[built]**
 
@@ -132,5 +137,6 @@ Free-tier limits are set by each provider and change over time; check current te
 | 3 | `/admin` dashboard with Google / Entra OIDC sign-in and group roles | planned |
 | 4 | Directory sync + cross-platform identity mapping + drift report | planned |
 | 5 | Edits, deletions, reactions, attachments (via platform file APIs, streamed, not stored) | planned |
-| 6 | Agent profiles, approvals for write actions, optional local model backend (for example Ollama) | planned |
+| 6a | Multiple agents with tool allow-lists; MCP client (external MCP servers) and MCP aggregation | built |
+| 6b | Approvals for write actions, per-tool-call audit, optional local model backend (for example Ollama) | planned |
 | 7 | Optional Postgres backend and queue for larger orgs | planned |
