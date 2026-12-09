@@ -1,5 +1,5 @@
 # Render Blueprint: New -> Blueprint -> pick this repo (or your fork). Secrets marked sync:false are asked for once.
-# `starter` is a paid plan; see docs/DESIGN.md#hosting-at-0 for free options.
+# `starter` is a paid plan; see docs/DESIGN.md#5-hosting-at-0 for free options.
 envVarGroups:
   - name: esyncbridge-shared
     envVars:

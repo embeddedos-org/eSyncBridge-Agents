@@ -1,11 +1,99 @@
 # eSyncBridge-Agents
 
-Open-source workplace interoperability: **keep conversations in sync across Slack, Microsoft Teams, Google Chat,
-Zoom Team Chat, Webex and Outlook**, and give your organization **AI agents** that work in every one of those places.
-Free to use, self-hostable, dual-licensed **Apache-2.0 OR MIT**.
+**Free, open-source, self-hosted chat interoperability.** Keep conversations in sync across **Slack, Microsoft
+Teams, Google Chat, Webex, Zoom Team Chat and Outlook**, and give your organization **AI agents** that answer in
+every one of those places, plus a REST API and an MCP server.
 
-Anyone can use it: fork or clone, set the env vars for the platforms you use, and run it. Nothing in the code is
-tied to a specific organization. (Formerly `eos-agents`; the old GitHub URL redirects here.)
+[![License: Apache-2.0 OR MIT](https://img.shields.io/badge/license-Apache--2.0%20OR%20MIT-blue)](#license)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
+![Self-hosted](https://img.shields.io/badge/hosting-self--hosted-green)
+![Cost](https://img.shields.io/badge/license%20cost-%240-brightgreen)
+
+> Many organizations end up on two or three chat platforms at once (after a merger, with partners, or because
+> different teams chose different tools). Commercial bridges exist, but they are paid, hosted by a third party,
+> and usually sold per seat or by quote. eSyncBridge-Agents is the open-source option: run it on your own
+> infrastructure, with your own platform apps, and messages never pass through a vendor.
+
+Formerly `eos-agents`; the old GitHub URL redirects here.
+
+---
+
+## Contents
+
+- [What you get](#what-you-get)
+- [Platform support matrix](#platform-support-matrix)
+- [How it compares](#how-it-compares)
+- [How it works](#how-it-works)
+- [Quick start](#quick-start)
+- [HTTP API](#http-api)
+- [MCP](#mcp)
+- [Deploy](#deploy)
+- [Security defaults](#security-defaults)
+- [Roadmap](#roadmap)
+- [License](#license)
+
+## What you get
+
+| Part | Package | What it does |
+|---|---|---|
+| **SyncBridge** | `syncbridge/` | Two-way message sync between mapped channels. Signature-verified webhooks, dedup and loop prevention, thread mapping where the platform allows it, retries, delivery and audit logs. **Message bodies are never stored.** |
+| **Agents** | `esyncbridge_agents/` | One AI core with pluggable tool connectors (Jira, Salesforce, GitHub, …), exposed as Slack and Google Chat bots, a REST gateway and an MCP server. Answers `!ask` questions inside bridged channels. |
+| **Audit ingest** | `services/audit_ingest/` | Optional Google Workspace audit-log poller (Admin SDK Reports API to BigQuery). |
+
+Everything runs as **one container**. Every platform, connector and feature is **off until you configure it**.
+
+## Platform support matrix
+
+What the code in this repository does today (v0.1). ✅ supported · ⚠️ partial or with a platform limit · ❌ not yet.
+
+| | Slack | Teams | Google Chat | Webex | Zoom Team Chat | Outlook |
+|---|---|---|---|---|---|---|
+| Receive messages | ✅ Events API | ✅ Graph change notifications | ⚠️ only messages that @mention the app ¹ | ⚠️ only messages that @mention the bot ¹ | ⚠️ experimental ² | ✅ new mail (sender + subject) |
+| Post messages | ✅ | ✅ via a Workflows webhook | ✅ | ✅ | ⚠️ experimental ² | ❌ email → chat only |
+| Thread / reply mapping | ✅ both ways | ⚠️ Teams replies → others; not into Teams ³ | ✅ | ✅ | ⚠️ experimental ² | n/a |
+| Edits, deletes, reactions | ❌ | ❌ | ❌ | ❌ | ❌ | n/a |
+| Files / attachments | ❌ (a note is added) | ❌ | ❌ | ❌ | ❌ | ❌ |
+| `!ask` AI agent in channel | ✅ | ✅ | ✅ | ✅ | ⚠️ ² | n/a |
+| Inbound authenticity check | HMAC + timestamp | `clientState` | Google-signed token, exact signer | HMAC | HMAC + timestamp | `clientState` |
+
+¹ A platform rule for HTTP Chat apps and Webex bots in group spaces. ² Signatures follow Zoom's documented scheme,
+but the message-field mapping has not been tested against live Zoom events. ³ Teams Workflows webhooks return no
+message id; Bot Framework outbound is on the roadmap. Full setup and limits: **[docs/SYNCBRIDGE.md](docs/SYNCBRIDGE.md)**.
+
+## How it compares
+
+A summary; sources, verification status and more detail are in **[docs/COMPARISON.md](docs/COMPARISON.md)**.
+Vendor products change often, so check each vendor's site before you decide.
+
+| | **eSyncBridge-Agents** | **SyncRivo** | **Mio** | **Conclude Connect** | **Convly** | **Build it yourself** |
+|---|---|---|---|---|---|---|
+| Type | Open source | Commercial SaaS ᵃ | Commercial | Commercial | Commercial | Your own code |
+| Source code | ✅ public | ❌ | ❌ | ❌ | ❌ | ✅ yours |
+| Self-host | ✅ one container | ❌ (US hosting on Google Cloud ᵃ) | — | — | — | ✅ |
+| License cost | **$0** | Enterprise, custom quote; no free tier ᵃ | — | — | — | $0, plus your time |
+| Platforms | Slack, Teams, Google Chat, Webex, Zoom (exp.), Outlook (in) | Slack, Teams, Google Chat, Zoom Team Chat, Webex ᵃ | Includes Google Chat ↔ Slack ᵇ | Slack ↔ Teams (inferred) ᶜ | Slack ↔ Google Chat ᵈ | Whatever you build |
+| Who holds your messages in transit | Your server only | Vendor | Vendor | Vendor | Vendor | You |
+| Message bodies stored | Never | — | — | — | — | Your choice |
+| Built-in AI agents + MCP server | ✅ | — | — | — | — | ❌ |
+| Compliance paperwork (BAA, attestations) | ❌ (you run it; your controls apply) | HIPAA BAA available ᵃ | — | — | — | ❌ |
+| Vendor support / SLA | Community | ✅ customer success contact ᵃ | — | — | — | ❌ |
+| Edits, files, reactions sync | ❌ not yet | — | — | — | — | Up to you |
+
+— = not verified for this table (see docs/COMPARISON.md and the vendor's site).
+ᵃ SyncRivo pricing/plan page text (as quoted in search results). ᵇ Google Workspace Updates, Aug 2023: "Google Chat
+and Slack interoperability with Mio". ᶜ Inferred only from the "slack to teams" search ad that links to the Conclude Connect page; not checked on the page.
+ᵈ Convly use-case page `slack-google-chat-internal`.
+
+**When to choose what**
+
+- **eSyncBridge-Agents:** you want $0 license cost, full control of the data path, source you can audit and
+  change, and AI agents in the same service. You are fine running a small service yourself.
+- **A commercial bridge:** you need edits/files/reactions sync today, vendor support, an SLA, or compliance
+  documents such as a BAA, and you have the budget.
+- **Build it yourself:** you need one narrow flow. Starting from this repo is usually faster than starting from
+  scratch, because the hard parts (verification, dedup, loop prevention, thread mapping) are done and tested.
+
+## How it works
 
 ```
              Platforms                         eSyncBridge-Agents (one service)
@@ -22,39 +110,50 @@ tied to a specific organization. (Formerly `eos-agents`; the old GitHub URL redi
                                    └──────────────────────────────────────────────────────┘
 ```
 
-| Part | Package | What it does |
-|---|---|---|
-| **SyncBridge** | `syncbridge/` | Two-way message sync between mapped channels on 6 platforms. Signature-verified webhooks, dedup and loop prevention, thread mapping where the platform allows it, retries, delivery and audit log. No message bodies stored. |
-| **Agents** | `esyncbridge_agents/` | One AI core with pluggable connectors (Jira, Salesforce, GitHub, …) exposed as Slack and Google Chat bots, a REST gateway and an MCP server. Also answers `!ask` questions inside bridged channels. |
-| Audit ingest | `services/audit_ingest/` | Google Workspace audit-log poller (Reports API to BigQuery). |
+One message, end to end:
 
-Product design, zero-cost hosting plan and roadmap: **[docs/DESIGN.md](docs/DESIGN.md)**.
-SyncBridge setup per platform: **[docs/SYNCBRIDGE.md](docs/SYNCBRIDGE.md)**. Security model: **[SECURITY.md](SECURITY.md)**.
+1. A platform calls `POST /sync/webhooks/<platform>`. The request is **verified** (signature, token or `clientState`) or rejected with 401.
+2. SyncBridge acknowledges immediately, then continues in the background.
+3. The event is **normalized** into one `CanonicalMessage` format (fetched from the platform API when the webhook only carries an id).
+4. **Dedup / loop guard:** an id already seen (a platform retry, or an echo of a copy SyncBridge posted) is dropped.
+5. **Route** to every other endpoint of each enabled bridge, **map the thread**, **escape** mentions, **send** (3 attempts with backoff).
+6. **Link** the new copy's id to the original and **log** the delivery: metadata only, never the text.
 
-## Quick start (local)
+Design, flows and the zero-cost hosting plan: **[docs/DESIGN.md](docs/DESIGN.md)**.
+
+## Quick start
 
 ```bash
+git clone https://github.com/embeddedos-org/eSyncBridge-Agents && cd eSyncBridge-Agents
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-cp .env.example .env            # fill in only what you use
+cp .env.example .env            # fill in only the platforms you use
 set -a && . ./.env && set +a
 
-pytest -q                                                   # tests (no network)
+pytest -q                                                   # tests, no network needed
 uvicorn esyncbridge_agents.gateway.app:app --reload         # gateway + MCP (+ /sync if SYNCBRIDGE_ENABLED=true)
-python -m esyncbridge_agents.adapters.slack_bot             # Slack assistant bot (Socket Mode)
+python -m esyncbridge_agents.adapters.slack_bot             # optional: Slack assistant bot (Socket Mode)
 ```
 
-Create a bridge (SyncBridge admin key from `SYNCBRIDGE_API_KEYS`):
+Map channels into a bridge (admin key from `SYNCBRIDGE_API_KEYS`):
 
 ```bash
 curl -s -X POST https://<host>/sync/v1/bridges -H "Authorization: Bearer $SYNC_KEY" -H "Content-Type: application/json" \
   -d '{"name":"engineering","endpoints":[
         {"platform":"slack","channel_id":"C0123ABCD"},
         {"platform":"teams","channel_id":"<team-id>/<channel-id>"},
-        {"platform":"webex","channel_id":"Y2lzY29zcGFyazovL..."}]}'
+        {"platform":"google_chat","channel_id":"spaces/AAAA..."}]}'
 ```
 
-## HTTP surface
+Or declare bridges as config, which survives restarts on hosts without a disk:
+
+```bash
+SYNCBRIDGE_BRIDGES_JSON='[{"name":"engineering","endpoints":[{"platform":"slack","channel_id":"C0123ABCD"},{"platform":"webex","channel_id":"Y2lz..."}]}]'
+```
+
+Per-platform app setup (scopes, webhook URLs, subscriptions): **[docs/SYNCBRIDGE.md](docs/SYNCBRIDGE.md)**.
+
+## HTTP API
 
 | Method | Path | Auth | What it does |
 |---|---|---|---|
@@ -78,29 +177,50 @@ curl -s -X POST https://<host>/sync/v1/bridges -H "Authorization: Bearer $SYNC_K
   "env": { "GEMINI_API_KEY": "...", "JIRA_BASE_URL": "...", "JIRA_EMAIL": "...", "JIRA_API_TOKEN": "..." } } } }
 ```
 
-The assistant is exposed as the MCP tool `ask_agent` (`ask_eos_agent` remains as a deprecated alias).
+The assistant is the MCP tool `ask_agent` (`ask_eos_agent` remains as a deprecated alias). Each configured
+connector adds its own tools.
 
 ## Deploy
 
-- **Self-host at $0** (any server, free-tier VM or home lab): `docker build -t esyncbridge-agents .` and run it with
-  a volume for `/data` (see the `Dockerfile` header). Put it behind HTTPS (for example Caddy or a Cloudflare Tunnel).
-- **Render:** New → Blueprint → pick this repo. The blueprint uses the `starter` plan (paid); see
-  [docs/DESIGN.md](docs/DESIGN.md#hosting-at-0) for the free options and their trade-offs.
+| Option | Cost | Notes |
+|---|---|---|
+| Your own server, VM or home lab + Docker | $0 extra | `docker build -t esyncbridge-agents .`, mount a volume at `/data`, put HTTPS in front (Caddy, nginx, or a Cloudflare Tunnel). Recommended. |
+| A cloud provider's always-free VM | $0 within free limits | Free-tier terms change; check them yourself. |
+| Render (free web service) | $0 | Sleeps when idle; no disk, so use `SYNCBRIDGE_BRIDGES_JSON`. No free background worker for the Socket Mode bot. |
+| Render (`render.yaml`, `starter` plan) | paid | Always on. New → Blueprint → pick this repo or your fork. |
 
-## Safety defaults
+## Security defaults
 
-- Secrets only in environment variables; `.env` is gitignored. Every connector and feature is off until configured.
-- Agent write tools stay off until `ALLOW_WRITE_TOOLS=true`. Salesforce is read-only SOQL. GitHub access is limited to the
-  required `GITHUB_ORG`. Set `ORG_NAME` (and optionally `AGENT_NAME` / `SYSTEM_PROMPT`) to brand the assistant.
+- Secrets only in environment variables (`.env` is gitignored). Every connector and feature is off until configured.
+- Every webhook is verified; Google tokens must come from the **exact** expected signer, not just any `*.gserviceaccount.com` account.
+- Message bodies are never written to disk; logs hold ids and statuses and are purged after `SYNCBRIDGE_RETENTION_DAYS`.
+- Bridged text is escaped so it cannot trigger `@channel` / `@all` on the destination.
+- Outlook bridges sender + subject only unless you opt in to previews.
+- Agents are off by default, allow-listed per channel, treat chat text as untrusted data, and run without tools
+  unless you enable them; write tools need `ALLOW_WRITE_TOOLS=true`.
 - Legacy env names from `eos-agents` (`EOS_API_KEYS`, `EOS_AGENT_URL`, `EOS_AGENT_API_KEY`) and the
-  `X-EoS-Webhook-Secret` header still work, so existing deployments keep running.
-- SyncBridge verifies every webhook (HMAC signatures, Google-signed tokens with exact issuer, Graph `clientState`),
-  stores IDs only (never message bodies), escapes bridged text so it cannot trigger `@channel`/`@all`, and purges
-  logs after `SYNCBRIDGE_RETENTION_DAYS`.
-- Agents in bridged channels are off by default, allow-listed per channel, and treat chat text as untrusted data.
+  `X-EoS-Webhook-Secret` header still work.
+
+Threat model and operator checklist: **[SECURITY.md](SECURITY.md)**. Report vulnerabilities privately through
+GitHub's "Report a vulnerability".
+
+## Roadmap
+
+| Next | Status |
+|---|---|
+| Ready-made app manifests per platform; Graph subscription auto-renewal; Teams Bot Framework outbound | planned |
+| Admin dashboard with Google / Microsoft sign-in (OIDC) and group-based roles | planned |
+| Directory sync and cross-platform identity mapping | planned |
+| Edits, deletions, reactions and attachments | planned |
+| Agent profiles (HR, support, engineering…), approvals for write actions, local-model backend | planned |
+
+Details: [docs/DESIGN.md](docs/DESIGN.md#6-roadmap). Contributions are welcome.
 
 ## License
 
 Dual-licensed under either of [Apache License 2.0](LICENSE-APACHE) or [MIT License](LICENSE-MIT), at your option.
 Unless you explicitly state otherwise, any contribution you submit is dual-licensed the same way, without
 additional terms or conditions.
+
+Product names (Slack, Microsoft Teams, Google Chat, Webex, Zoom, Outlook, SyncRivo, Mio, Conclude, Convly) are
+trademarks of their respective owners and are used here only to describe interoperability and comparisons.
