@@ -15,7 +15,7 @@ class ConnectorError(RuntimeError):
 def request(method: str, url: str, **kwargs: Any) -> Any:
     kwargs.setdefault("timeout", TIMEOUT)
     try:
-        resp = requests.request(method, url, **kwargs)
+        resp = requests.request(method, url, **kwargs)  # noqa: S113 - timeout set via setdefault above
     except requests.RequestException as e:
         raise ConnectorError(f"{method} {url} failed: {e}") from e
     if resp.status_code >= 400:

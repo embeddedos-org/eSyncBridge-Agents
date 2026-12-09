@@ -92,6 +92,10 @@ class Store:
             self._db.execute("PRAGMA journal_mode = WAL")
         self._db.executescript(SCHEMA)
 
+    def close(self) -> None:
+        with self._lock:
+            self._db.close()
+
     # ---- bridges -------------------------------------------------------------------------------------------------
 
     def create_bridge(self, name: str, endpoints: Sequence[tuple[Platform | str, str, str]],
@@ -302,5 +306,6 @@ class Store:
         with self._lock:
             n = 0
             for table in ("message_links", "deliveries", "audit"):
-                n += self._db.execute(f"DELETE FROM {table} WHERE created_at < ?", (cutoff,)).rowcount
+                sql = f"DELETE FROM {table} WHERE created_at < ?"  # noqa: S608 - table is from the constant tuple above
+                n += self._db.execute(sql, (cutoff,)).rowcount
         return n

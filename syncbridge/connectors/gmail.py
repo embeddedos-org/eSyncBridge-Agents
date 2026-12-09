@@ -80,6 +80,7 @@ class GmailConnector(Connector):
     # ---- auth ---------------------------------------------------------------------------------------------------
 
     def _token(self, mailbox: str, scope: str) -> str:
+        from google.auth.exceptions import TransportError
         from google.auth.transport.requests import Request
 
         with self._lock:
@@ -97,13 +98,20 @@ class GmailConnector(Connector):
                     creds = Credentials(None, refresh_token=config.env("GMAIL_OAUTH_REFRESH_TOKEN"),
                                         client_id=config.env("GMAIL_OAUTH_CLIENT_ID"),
                                         client_secret=config.env("GMAIL_OAUTH_CLIENT_SECRET"),
-                                        token_uri="https://oauth2.googleapis.com/token", scopes=[scope])
+                                        token_uri="https://oauth2.googleapis.com/token",  # noqa: S106 - public URL
+                                        scopes=[scope])
                 else:
                     raise DeliveryError("No Gmail credentials configured", retryable=False)
                 self._creds[(mailbox, scope)] = creds
             if not creds.valid:
-                creds.refresh(Request())
-            return creds.token
+                try:
+                    creds.refresh(Request())
+                except TransportError as e:  # token endpoint unreachable: nothing was posted, safe to retry
+                    raise DeliveryError(f"Gmail token refresh failed: {e}", retryable=True) from e
+            token = creds.token
+            if not token:
+                raise DeliveryError("Gmail credentials returned no access token", retryable=True)
+            return token
 
     def _get(self, mailbox: str, path: str, params: dict | None = None) -> dict:
         resp = requests.get(f"{API}/{mailbox}/{path}", params=params, timeout=HTTP_TIMEOUT,

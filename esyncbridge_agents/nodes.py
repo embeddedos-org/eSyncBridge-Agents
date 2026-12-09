@@ -101,6 +101,10 @@ class NodeRegistry:
             CREATE INDEX IF NOT EXISTS tasks_node_status ON tasks(node, status, created);
         """)
 
+    def close(self) -> None:
+        with self._lock:
+            self._db.close()
+
     # ---- nodes ---------------------------------------------------------------------------------------------------
 
     def register(self, preauth: str | None, name: str, runners: list[str], hostname: str | None = None) -> dict:
@@ -275,8 +279,9 @@ class NodeRegistry:
                 "SELECT id FROM tasks WHERE status='running' AND started < ?", (now - running,))]
             self._db.executemany("UPDATE tasks SET status=?, output=?, finished=? WHERE id=?",
                                  [(s, reason, now, i) for i, s, reason in stale])
-            self._db.execute(f"DELETE FROM tasks WHERE status IN ({','.join('?' * len(FINAL))}) AND finished < ?",
-                             (*FINAL, now - retention))
+            placeholders = ",".join("?" * len(FINAL))
+            self._db.execute(f"DELETE FROM tasks WHERE status IN ({placeholders}) AND finished < ?",  # noqa: S608
+                             (*FINAL, now - retention))  # only "?" placeholders are interpolated
         if stale:
             self._fire([t for t in (self.get_task(i) for i, _, _ in stale) if t])
         return len(stale)

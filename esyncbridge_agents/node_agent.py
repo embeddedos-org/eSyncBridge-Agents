@@ -103,7 +103,7 @@ def run_task(task: dict, runners: dict[str, list[str]], workdir: str | None = No
     # everything it started, not just the direct child.
     with tempfile.TemporaryFile() as out_f, tempfile.TemporaryFile() as err_f:
         try:
-            proc = subprocess.Popen(  # fixed argv from local config; the prompt is one argument; no shell
+            proc = subprocess.Popen(  # noqa: S603 - fixed argv from local config; prompt is one argument; no shell
                 build_argv(runners[runner], prompt), cwd=workdir or None, env=child_env(),
                 stdin=subprocess.DEVNULL, stdout=out_f, stderr=err_f, start_new_session=posix)
         except FileNotFoundError:
@@ -186,10 +186,23 @@ class NodeClient:
         log.info("Registered as %s (%s)", body["name"], body["status"])
         return True
 
+    def _register_or_back_off(self) -> bool:
+        """register(), but an unreachable gateway backs off and keeps the node running instead of crashing it."""
+        try:
+            return self.register()
+        except requests.RequestException as e:
+            log.warning("Gateway unreachable while registering: %s (retrying in %.0fs)", e, self.backoff)
+            self.sleep(self.backoff)
+            self.backoff = min(self.backoff * 2, 60)
+            return True
+
     def step(self) -> bool:
         """One poll. Returns False when the node should stop (revoked, or cannot authenticate)."""
-        if self.token is None and not self.register():
-            return False
+        if self.token is None:
+            if not self._register_or_back_off():
+                return False
+            if self.token is None:  # gateway unreachable; backed off, try again next step
+                return True
         try:
             r = self.http.get(f"{self.gateway}/v1/node/poll", params={"wait": self.poll_wait},
                               headers={"Authorization": f"Bearer {self.token}"}, timeout=self.poll_wait + 15)
@@ -198,10 +211,11 @@ class NodeClient:
             self.sleep(self.backoff)
             self.backoff = min(self.backoff * 2, 60)
             return True
-        self.backoff = 1.0
         if r.status_code == 204:
+            self.backoff = 1.0
             return True
         if r.status_code == 200:
+            self.backoff = 1.0
             self.handle(r.json())
             return True
         if r.status_code == 409:
@@ -215,7 +229,7 @@ class NodeClient:
             log.warning("Gateway does not know this node's token; registering again")
             self.token = None
             self._save_token(None)
-            return self.register()
+            return self._register_or_back_off()
         log.warning("Unexpected poll response %s: %s", r.status_code, _detail(r))
         self.sleep(self.backoff)
         self.backoff = min(self.backoff * 2, 60)
@@ -275,14 +289,24 @@ def main(argv: list[str] | None = None) -> int:
     if not runners:
         log.error("NODE_RUNNERS is empty: enable at least one runner, e.g. NODE_RUNNERS=claude")
         return 2
+    try:
+        timeout = float(env("NODE_TASK_TIMEOUT", "900") or 900)
+        limit = int(env("NODE_OUTPUT_LIMIT", "20000") or 20000)
+    except ValueError:
+        log.error("NODE_TASK_TIMEOUT must be a number of seconds and NODE_OUTPUT_LIMIT a whole number of characters")
+        return 2
+    if timeout <= 0 or limit <= 0:
+        log.error("NODE_TASK_TIMEOUT and NODE_OUTPUT_LIMIT must be greater than zero")
+        return 2
     name = (env("NODE_NAME") or socket.gethostname().split(".")[0]).lower()
-    state = Path(env("NODE_STATE_FILE") or Path.home() / ".config" / "esyncbridge-node" / f"{name}.json")
+    state_file = env("NODE_STATE_FILE")
+    default_state = Path.home() / ".config" / "esyncbridge-node" / f"{name}.json"
+    state = Path(state_file).expanduser() if state_file else default_state
     workdir = Path(env("NODE_WORKDIR") or os.getcwd()).resolve()
     if state.resolve().is_relative_to(workdir):
         log.warning("NODE_STATE_FILE is inside the runners' working directory; runners could read the node token")
     client = NodeClient(gateway, name, runners, state, preauth=env("NODE_PREAUTH_KEY"),
-                        workdir=env("NODE_WORKDIR"), timeout=float(env("NODE_TASK_TIMEOUT", "900") or 900),
-                        limit=int(env("NODE_OUTPUT_LIMIT", "20000") or 20000))
+                        workdir=env("NODE_WORKDIR"), timeout=timeout, limit=limit)
     if args.once:
         return 0 if client.step() else 1
     try:

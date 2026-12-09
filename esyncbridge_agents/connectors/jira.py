@@ -30,6 +30,8 @@ def adf_to_text(node) -> str:
         return node
     if isinstance(node, list):
         return "".join(adf_to_text(n) for n in node)
+    if node.get("type") == "hardBreak":
+        return "\n"
     text = node.get("text", "")
     inner = adf_to_text(node.get("content"))
     sep = "\n" if node.get("type") in ("paragraph", "heading", "listItem", "codeBlock") else ""

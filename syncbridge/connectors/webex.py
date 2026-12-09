@@ -72,6 +72,8 @@ class WebexConnector(Connector):
         if self._bot_name is None:
             try:
                 resp = requests.get(f"{API}/people/me", headers=self._headers(), timeout=HTTP_TIMEOUT)
+                if resp.status_code == 429 or resp.status_code >= 500:  # temporary: ask again next time
+                    return None
                 self._bot_name = (resp.json() or {}).get("displayName", "") if resp.status_code < 400 else ""
             except (requests.RequestException, ValueError):
                 return None

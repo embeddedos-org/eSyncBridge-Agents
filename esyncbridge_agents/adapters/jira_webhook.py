@@ -19,6 +19,7 @@ from pydantic import BaseModel
 
 from .. import ai, config
 from ..connectors import jira
+from ..connectors.http import ConnectorError
 from ..gateway.auth import require_shared_secret
 
 log = logging.getLogger(__name__)
@@ -47,7 +48,10 @@ def jira_event(event: JiraEvent, x_webhook_secret: str | None = Header(default=N
     require_shared_secret("JIRA_WEBHOOK_SECRET", x_webhook_secret or x_eos_webhook_secret)  # legacy header
     if not all(config.env(v) for v in ("JIRA_BASE_URL", "JIRA_EMAIL", "JIRA_API_TOKEN")):
         raise HTTPException(503, "Jira connector is not configured")
-    issue = jira.jira_get_issue(event.issue_key)
+    try:
+        issue = jira.jira_get_issue(event.issue_key)
+    except ConnectorError as e:  # bad id / upstream error -> 502, like /v1/tools
+        raise HTTPException(502, f"Jira lookup failed: {e}") from e
     prompt = f"{PROMPTS[event.action]}\n\nIssue:\n{issue}"
     if event.action == "reply" and event.question:
         prompt += f"\n\nQuestion:\n{event.question}"

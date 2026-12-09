@@ -14,6 +14,7 @@ from pydantic import BaseModel
 
 from .. import ai, config
 from ..connectors import salesforce
+from ..connectors.http import ConnectorError
 from ..gateway.auth import require_shared_secret
 
 router = APIRouter()
@@ -33,7 +34,10 @@ def salesforce_event(event: SalesforceEvent, x_webhook_secret: str | None = Head
     if event.object_name and event.record_id:
         if not all(config.env(v) for v in ("SF_INSTANCE_URL", "SF_CLIENT_ID", "SF_CLIENT_SECRET")):
             raise HTTPException(503, "Salesforce connector is not configured")
-        record = salesforce.salesforce_get_record(event.object_name, event.record_id)
+        try:
+            record = salesforce.salesforce_get_record(event.object_name, event.record_id)
+        except ConnectorError as e:  # bad id / upstream error -> 502, like /v1/tools
+            raise HTTPException(502, f"Salesforce lookup failed: {e}") from e
         prompt = f"{event.question}\n\nSalesforce {event.object_name} record:\n{record}"
     answer = ai.ask([("user", prompt)], use_tools=False) or ""
     return {"answer": answer}

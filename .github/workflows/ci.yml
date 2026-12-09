@@ -13,21 +13,34 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.11", "3.12"]
+        python-version: ["3.11", "3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
       - run: pip install -e ".[dev]"
       - run: ruff check .
       - run: mypy
-      - run: pytest -q
+      - run: pytest -q --cov=esyncbridge_agents --cov=syncbridge --cov-report=term-missing --cov-fail-under=90
+
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install pip-audit
+      - name: Known-vulnerability scan of dependencies
+        run: |
+          pip-audit .
+          pip-audit -r services/audit_ingest/requirements.txt
 
   docker:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: docker build -t esyncbridge-agents:ci .
       - name: Start the image and check it serves requests
         run: |

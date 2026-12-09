@@ -39,7 +39,7 @@ from google.oauth2 import service_account
 from googleapiclient.discovery import build
 
 SCOPES = ["https://www.googleapis.com/auth/admin.reports.audit.readonly"]
-TOKEN_URI = "https://oauth2.googleapis.com/token"
+TOKEN_URI = "https://oauth2.googleapis.com/token"  # noqa: S105 - public endpoint URL, not a secret
 
 PROJECT = os.environ["GCP_PROJECT"]
 RUNTIME_SA = os.environ["RUNTIME_SA_EMAIL"]
@@ -78,7 +78,7 @@ def reports_client():
 
 def get_checkpoint(app: str) -> str:
     """Return RFC3339 startTime for this stream (checkpoint minus overlap)."""
-    q = f"SELECT last_ts FROM `{ckpt_ref}` WHERE application=@app"
+    q = f"SELECT last_ts FROM `{ckpt_ref}` WHERE application=@app"  # noqa: S608 - table from deploy config; value bound
     job = bq.query(q, job_config=bigquery.QueryJobConfig(
         query_parameters=[bigquery.ScalarQueryParameter("app", "STRING", app)]))
     rows = list(job.result())
@@ -97,7 +97,7 @@ def set_checkpoint(app: str, ts_iso: str):
     ON T.application = S.application
     WHEN MATCHED THEN UPDATE SET last_ts = S.last_ts
     WHEN NOT MATCHED THEN INSERT (application, last_ts) VALUES (S.application, S.last_ts)
-    """
+    """  # noqa: S608 - table from deploy config; values bound as @params
     bq.query(merge, job_config=bigquery.QueryJobConfig(query_parameters=[
         bigquery.ScalarQueryParameter("app", "STRING", app),
         bigquery.ScalarQueryParameter("ts", "STRING", ts_iso),

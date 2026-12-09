@@ -37,6 +37,7 @@ def reg(monkeypatch):
     nodes.set_registry(r)
     yield r
     nodes.set_registry(None)
+    r.close()
 
 
 def wait_until(cond, timeout=3.0):

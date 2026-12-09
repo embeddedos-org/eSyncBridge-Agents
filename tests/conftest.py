@@ -75,7 +75,9 @@ class FakeConnector(Connector):
 
 @pytest.fixture
 def store():
-    return Store(":memory:")
+    s = Store(":memory:")
+    yield s
+    s.close()
 
 
 @pytest.fixture

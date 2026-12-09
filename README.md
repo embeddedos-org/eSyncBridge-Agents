@@ -249,6 +249,8 @@ cp .env.example .env            # fill in only the platforms you use
 set -a && . ./.env && set +a
 
 pytest -q                                                   # tests, no network needed
+ruff check . && mypy                                        # lint (incl. security rules) + type check, as CI runs
+pytest -q --cov=esyncbridge_agents --cov=syncbridge --cov-fail-under=90   # CI's coverage gate
 uvicorn esyncbridge_agents.gateway.app:app --reload         # gateway + MCP (+ /sync if SYNCBRIDGE_ENABLED=true)
 python -m esyncbridge_agents.adapters.slack_bot             # optional: Slack assistant bot (Socket Mode)
 ```

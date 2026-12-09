@@ -113,6 +113,7 @@ class GoogleChatConnector(Connector):
         )
 
     def _token(self) -> str:
+        from google.auth.exceptions import TransportError
         from google.auth.transport.requests import Request
         from google.oauth2 import service_account
 
@@ -124,7 +125,10 @@ class GoogleChatConnector(Connector):
                 self._creds = service_account.Credentials.from_service_account_info(
                     info, scopes=["https://www.googleapis.com/auth/chat.bot"])
             if not self._creds.valid:
-                self._creds.refresh(Request())
+                try:
+                    self._creds.refresh(Request())
+                except TransportError as e:  # token endpoint unreachable: nothing was posted, safe to retry
+                    raise DeliveryError(f"Google Chat token refresh failed: {e}", retryable=True) from e
             return self._creds.token
 
     def send(self, channel_id: str, out: OutboundMessage) -> str:

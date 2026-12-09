@@ -70,6 +70,23 @@ def test_jira_webhook_comments_back(client, monkeypatch, fake_ai):
     assert posted["text"].startswith("[eSyncBridge Agent - triage]")
 
 
+def test_jira_webhook_unknown_issue_is_502_not_500(client, monkeypatch, fake_ai):
+    from esyncbridge_agents.connectors import jira
+    from esyncbridge_agents.connectors.http import ConnectorError
+
+    for k, v in {"JIRA_WEBHOOK_SECRET": "s3cret", "JIRA_BASE_URL": "https://x.atlassian.net",
+                 "JIRA_EMAIL": "a@b.c", "JIRA_API_TOKEN": "t"}.items():
+        monkeypatch.setenv(k, v)
+
+    def missing(key):
+        raise ConnectorError("Jira 404: Issue does not exist")
+
+    monkeypatch.setattr(jira, "jira_get_issue", missing)
+    r = client.post("/webhooks/jira", headers={"X-Webhook-Secret": "s3cret"}, json={"issue_key": "ABC-404"})
+    assert r.status_code == 502 and "Issue does not exist" in r.json()["detail"]
+    assert fake_ai == []  # no AI call for an issue we could not load
+
+
 def test_salesforce_webhook(client, monkeypatch, fake_ai):
     monkeypatch.setenv("SALESFORCE_WEBHOOK_SECRET", "s3cret")
     r = client.post("/webhooks/salesforce", headers={"X-Webhook-Secret": "s3cret"},
