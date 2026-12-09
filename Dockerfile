@@ -1,8 +1,9 @@
 # Self-host anywhere at $0 (your own server, a free-tier VM, a home lab).
 #   docker build -t esyncbridge-agents .
-#   docker run -d --env-file .env -e SYNCBRIDGE_DB_PATH=/data/syncbridge.db -v esb-data:/data -p 8000:8000 esyncbridge-agents
+#   docker run -d --env-file .env -v esb-data:/data -p 8000:8000 esyncbridge-agents
+# The SQLite database lives in /data (SYNCBRIDGE_DB_PATH); mount a volume there so it survives restarts.
 FROM python:3.12-slim
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 SYNCBRIDGE_DB_PATH=/data/syncbridge.db
 WORKDIR /app
 COPY pyproject.toml README.md LICENSE-APACHE LICENSE-MIT ./
 COPY esyncbridge_agents ./esyncbridge_agents

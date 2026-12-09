@@ -107,7 +107,13 @@ def ask(
         contents.append(resp.candidates[0].content)
         parts = []
         for fc in function_calls:
-            calls += 1
-            outcome = _run_tool(fc.name, dict(fc.args or {}), allowed)
-            parts.append(types.Part.from_function_response(name=fc.name, response=outcome))
+            if calls >= max_calls:  # parallel calls beyond the budget are refused, not executed
+                outcome = {"error": "Tool budget reached; this call was not executed"}
+            else:
+                calls += 1
+                outcome = _run_tool(fc.name, dict(fc.args or {}), allowed)
+            part = types.Part.from_function_response(name=fc.name, response=outcome)
+            if getattr(fc, "id", None) and part.function_response is not None:
+                part.function_response.id = fc.id  # pair responses with parallel calls
+            parts.append(part)
         contents.append(types.Content(role="user", parts=parts))

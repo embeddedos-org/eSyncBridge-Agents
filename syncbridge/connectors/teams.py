@@ -16,7 +16,10 @@ Env: MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET, TEAMS_CLIENT_STATE,
 """
 from __future__ import annotations
 
+import functools
 import re
+from typing import Any
+from urllib.parse import quote
 
 import requests
 
@@ -27,6 +30,7 @@ from .base import (
     HTTP_TIMEOUT,
     Connector,
     DeliveryError,
+    Loader,
     WebhookRequest,
     WebhookResult,
     raise_for_response,
@@ -47,12 +51,22 @@ class TeamsConnector(Connector):
         early, notes = msgraph.handle_notifications(req, "TEAMS_CLIENT_STATE")
         if early:
             return early
-        loaders = []
+        loaders: list[Loader] = []
         for n in notes:
-            resource = n.get("resource") or ""
-            if RESOURCE_RE.search(resource):
-                loaders.append(lambda r=resource: self.fetch(r))
+            path = self.resource_path(str(n.get("resource") or ""))
+            if path:
+                loaders.append(functools.partial(self.fetch, path))
         return WebhookResult(status=202, body={"ok": True}, loaders=loaders)
+
+    @staticmethod
+    def resource_path(resource: str) -> str | None:
+        """Exact-match the notification resource and rebuild the Graph path from its ids (never fetch raw input)."""
+        m = RESOURCE_RE.fullmatch(resource.lstrip("/"))
+        if not m:
+            return None
+        q = lambda v: quote(v, safe="@:.-_")
+        path = f"teams('{q(m['team'])}')/channels('{q(m['channel'])}')/messages('{q(m['msg'])}')"
+        return path + (f"/replies('{q(m['reply'])}')" if m["reply"] else "")
 
     def fetch(self, resource: str) -> CanonicalMessage | None:
         return self.parse_message(resource, msgraph.graph_get(resource))
@@ -87,7 +101,7 @@ class TeamsConnector(Connector):
         url = hooks.get(channel_id)
         if not url:
             raise DeliveryError(f"No TEAMS_OUTBOUND_WEBHOOKS entry for {channel_id}", retryable=False)
-        card = {
+        card: dict[str, Any] = {
             "type": "AdaptiveCard", "version": "1.4",
             "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
             "body": [
@@ -96,7 +110,7 @@ class TeamsConnector(Connector):
                 {"type": "TextBlock", "text": truncate(out.text), "wrap": True},
             ],
         }
-        payload = {"type": "message", "attachments": [
+        payload: dict[str, Any] = {"type": "message", "attachments": [
             {"contentType": "application/vnd.microsoft.card.adaptive", "content": card}]}
         resp = requests.post(url, json=payload, timeout=HTTP_TIMEOUT)
         raise_for_response(resp, "Teams workflow webhook")

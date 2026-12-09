@@ -30,3 +30,18 @@ public issue.
 - Rotate `SYNCBRIDGE_API_KEYS` / `AGENT_API_KEYS` by adding the new key, updating clients, then removing the old one.
 - If you use a free AI API tier, check its data-use terms; some free tiers allow the provider to use prompts for
   training. Use a paid tier or a self-hosted model for sensitive organizations.
+
+## Known limitations
+
+These were found in review and are documented rather than fixed yet:
+
+- **API keys are not scoped to agents.** Any `AGENT_API_KEYS` holder can call every *available* tool directly
+  through `/v1/tools/{name}` or `/mcp`; agent allow-lists only constrain what an agent's model may call.
+  `ALLOW_WRITE_TOOLS` still applies on every path. Give keys only to trusted callers.
+- **No durable retry queue.** Webhooks are acknowledged before delivery. If every delivery attempt for a message
+  fails (after retries), that message is logged as failed and not retried later.
+- **Each external MCP tool call opens a new session** (and, for stdio servers, a new subprocess). This is correct
+  but slow for chatty servers; prefer HTTP servers for frequent calls.
+- **This service's `/mcp` lists tools at startup.** Tools from an MCP server that became reachable later appear
+  there after a restart (agents and `/v1/tools` pick them up sooner, via retry).
+- **Zoom connector is experimental**; its message-field mapping has not been validated against live events.

@@ -48,6 +48,7 @@ class CanonicalMessage:
     timestamp: str | None = None
     kind: Literal["message", "notification"] = "message"
     has_attachments: bool = False
+    aliases: tuple[str, ...] = ()  # other ids that refer to this message (e.g. its Google Chat thread name)
 
     @property
     def source(self) -> ChannelRef:

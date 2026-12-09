@@ -10,9 +10,12 @@ Env: SYNC_SLACK_SIGNING_SECRET, SYNC_SLACK_BOT_TOKEN.
 """
 from __future__ import annotations
 
-import hmac
+import html
 import json
-from functools import lru_cache
+import re
+import threading
+import time
+from typing import Any
 
 import requests
 
@@ -29,6 +32,7 @@ from .base import (
     hmac_hex,
     raise_for_response,
     ready,
+    safe_equals,
     truncate,
 )
 
@@ -49,7 +53,7 @@ class SlackConnector(Connector):
         ts = req.headers.get("x-slack-request-timestamp")
         check_timestamp(ts)
         expected = "v0=" + hmac_hex(config.env("SYNC_SLACK_SIGNING_SECRET") or "", f"v0:{ts}:".encode() + req.body)
-        if not hmac.compare_digest(expected, req.headers.get("x-slack-signature", "")):
+        if not safe_equals(expected, req.headers.get("x-slack-signature")):
             raise VerificationError("bad Slack signature")
 
     def handle_webhook(self, req: WebhookRequest) -> WebhookResult:
@@ -76,7 +80,7 @@ class SlackConnector(Connector):
             channel_id=ev["channel"],
             message_id=ts,
             sender_id=ev.get("user", "unknown"),
-            text=ev.get("text", ""),
+            text=slack_to_plain(ev.get("text", "")),
             thread_id=thread_ts if thread_ts and thread_ts != ts else None,
             timestamp=ts,
             has_attachments=bool(ev.get("files")),
@@ -86,7 +90,7 @@ class SlackConnector(Connector):
         return _user_name(msg.sender_id) or msg.sender_id
 
     def send(self, channel_id: str, out: OutboundMessage) -> str:
-        body = {"channel": channel_id, "text": slack_escape(truncate(self.format_text(out))),
+        body: dict[str, Any] = {"channel": channel_id, "text": slack_escape(truncate(self.format_text(out))),
                 "unfurl_links": False, "unfurl_media": False}
         if out.thread_id:
             body["thread_ts"] = out.thread_id
@@ -100,13 +104,46 @@ class SlackConnector(Connector):
         return data["ts"]
 
 
-@lru_cache(maxsize=2048)
+_SLACK_TOKEN = re.compile(r"<([^<>]+)>")
+_NAME_TTL = 3600
+_name_cache: dict[str, tuple[float, str]] = {}
+_name_lock = threading.Lock()
+
+
+def slack_to_plain(text: str) -> str:
+    """Turn Slack's wire format into plain text: <@U1> -> @U1, <#C1|eng> -> #eng, <!here> -> @here,
+    <https://x|label> -> label (https://x), then decode &amp; &lt; &gt;. Outbound escaping re-protects Slack."""
+    def repl(m: re.Match) -> str:
+        inner = m.group(1)
+        target, _, label = inner.partition("|")
+        if target.startswith("@"):
+            return "@" + (label or target[1:])
+        if target.startswith("#"):
+            return "#" + (label or target[1:])
+        if target.startswith("!"):
+            return "@" + (label or target[1:].split("^")[0])
+        return f"{label} ({target})" if label and label != target else target
+    return html.unescape(_SLACK_TOKEN.sub(repl, text or ""))
+
+
 def _user_name(user_id: str) -> str | None:
+    """Display name with a 1-hour cache. Failures are not cached, so a transient error doesn't stick."""
+    now = time.time()
+    with _name_lock:
+        hit = _name_cache.get(user_id)
+    if hit and hit[0] > now:
+        return hit[1]
     try:
         resp = requests.get(f"{API}/users.info", params={"user": user_id}, timeout=HTTP_TIMEOUT,
                             headers={"Authorization": f"Bearer {config.env('SYNC_SLACK_BOT_TOKEN')}"})
         user = resp.json().get("user") or {}
         profile = user.get("profile") or {}
-        return profile.get("display_name") or profile.get("real_name") or user.get("name")
+        name = profile.get("display_name") or profile.get("real_name") or user.get("name")
     except (requests.RequestException, ValueError):
         return None
+    if name:
+        with _name_lock:
+            if len(_name_cache) > 5000:
+                _name_cache.clear()
+            _name_cache[user_id] = (now + _NAME_TTL, name)
+    return name

@@ -6,11 +6,15 @@ Two ways to run it:
 """
 from __future__ import annotations
 
+import logging
+
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 
 from . import __version__, agents, config, tools
+
+log = logging.getLogger(__name__)
 
 
 def build_server() -> MCPServer:
@@ -21,12 +25,16 @@ def build_server() -> MCPServer:
         instructions="Tools for Jira, Salesforce, GitHub and other connected systems, plus the organization's AI assistant.",
     )
     for t in tools.available():
-        server.add_tool(
-            t.func,
-            name=t.name,
-            description=t.description,
-            annotations=ToolAnnotations(read_only_hint=not t.writes, destructive_hint=t.writes, open_world_hint=True),
-        )
+        try:
+            server.add_tool(
+                t.func,
+                name=t.name,
+                description=t.description,
+                annotations=ToolAnnotations(read_only_hint=not t.writes, destructive_hint=t.writes,
+                                            open_world_hint=True),
+            )
+        except Exception as e:  # noqa: BLE001 - a third-party tool definition must never stop the gateway
+            log.error("Not exporting tool %s over MCP: %s: %s", t.name, type(e).__name__, e)
 
     def ask_agent(question: str, agent: str = "default") -> str:
         """Ask one of the organization's AI agents a question (see list_agents). It can use its allowed tools."""
@@ -49,8 +57,9 @@ def build_server() -> MCPServer:
 def transport_security() -> TransportSecuritySettings:
     """Host-header checks: MCP_ALLOWED_HOSTS, else Render's public hostname. Without either, rely on API keys."""
     hosts = config.env_list("MCP_ALLOWED_HOSTS")
-    if not hosts and config.env("RENDER_EXTERNAL_HOSTNAME"):
-        hosts = [config.env("RENDER_EXTERNAL_HOSTNAME")]
+    render_host = config.env("RENDER_EXTERNAL_HOSTNAME")
+    if not hosts and render_host:
+        hosts = [render_host]
     if not hosts:
         return TransportSecuritySettings(enable_dns_rebinding_protection=False)
     return TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=hosts)

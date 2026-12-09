@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from urllib.parse import urlparse
 
 import requests
 
@@ -102,11 +103,14 @@ class AgentBridge:
             if not url or not key:
                 log.warning("AGENT_BACKEND=remote needs AGENT_REMOTE_URL and AGENT_REMOTE_API_KEY; agents stay off")
                 return None
-            if not url.startswith("https://") and not url.startswith("http://localhost"):
+            parsed = urlparse(url)
+            local = parsed.scheme == "http" and parsed.hostname in ("localhost", "127.0.0.1")
+            if not (parsed.scheme == "https" and parsed.hostname) and not local:
                 log.warning("AGENT_REMOTE_URL must be https:// (or http://localhost for development); agents stay off")
                 return None
             ask = remote_ask_factory(url, key)
-            names = {DEFAULT_AGENT: None, **{n: None for n in config.env_list("AGENT_NAMES")}}
+            names: dict[str, tuple[str, ...] | None] | None = {
+                DEFAULT_AGENT: None, **{n: None for n in config.env_list("AGENT_NAMES")}}
         elif backend == "local":
             ask = local_ask
             names = None  # resolved lazily from AGENTS_JSON
@@ -128,7 +132,7 @@ class AgentBridge:
             except Exception as e:  # noqa: BLE001 - fall back to the default agent only
                 log.warning("Could not load agent names: %s", e)
                 return {DEFAULT_AGENT: None}
-        return self.agent_names
+        return dict(self.agent_names)
 
     def resolve(self, msg: CanonicalMessage) -> tuple[str, str] | None:
         """Return (agent_name, question) if this message invokes an agent here, else None."""

@@ -16,12 +16,12 @@ Standalone:  uvicorn syncbridge.app:app --reload
 """
 from __future__ import annotations
 
-import json
 import logging
 import sqlite3
 from typing import Literal
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
@@ -55,6 +55,20 @@ class BridgePatch(BaseModel):
     enabled: bool
 
 
+async def read_limited_body(request: Request) -> bytes:
+    """Read the request body, refusing anything over MAX_WEBHOOK_BYTES without buffering it all first."""
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > MAX_WEBHOOK_BYTES:
+        raise HTTPException(413, "Payload too large")
+    chunks, size = [], 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > MAX_WEBHOOK_BYTES:
+            raise HTTPException(413, "Payload too large")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 def create_app(store: Store | None = None, connectors: dict[Platform, Connector] | None = None,
                agent: AgentBridge | None = None, engine: SyncEngine | None = None) -> FastAPI:
     store = store or Store(config.database_path())
@@ -69,9 +83,7 @@ def create_app(store: Store | None = None, connectors: dict[Platform, Connector]
                 store.audit("config", "bridge.seed", f"id={bridge_id}")
         except (KeyError, TypeError, ValueError, sqlite3.IntegrityError) as e:
             log.error("SYNCBRIDGE_BRIDGES_JSON is invalid, no bridges seeded: %s", e)
-    purged = store.purge_older_than(config.retention_days())
-    if purged:
-        log.info("Retention: purged %d old rows", purged)
+    store.maybe_purge(config.retention_days(), force=True)
 
     app = FastAPI(title="SyncBridge", version=__version__)
     app.state.store, app.state.engine = store, engine
@@ -80,11 +92,17 @@ def create_app(store: Store | None = None, connectors: dict[Platform, Connector]
         for load in loaders:
             try:
                 loaded = load()
-                for msg in (loaded if isinstance(loaded, list) else [loaded]):
-                    if msg is not None:
-                        engine.handle(msg)
             except Exception:
-                log.exception("Failed to process inbound event")
+                log.exception("Failed to load inbound event")
+                continue
+            for msg in (loaded if isinstance(loaded, list) else [loaded]):
+                if msg is None:
+                    continue
+                try:  # one bad message must not stop the others in the same batch
+                    engine.handle(msg)
+                except Exception:
+                    log.exception("Failed to process inbound message %s:%s", msg.platform, msg.message_id)
+        store.maybe_purge(config.retention_days())
 
     @app.get("/healthz")
     def healthz() -> dict:
@@ -98,17 +116,17 @@ def create_app(store: Store | None = None, connectors: dict[Platform, Connector]
             raise HTTPException(404, "Unknown platform") from e
         if not conn.can_receive or not conn.is_configured():
             raise HTTPException(503, f"{platform} connector is not configured")
-        body = await request.body()
-        if len(body) > MAX_WEBHOOK_BYTES:
-            raise HTTPException(413, "Payload too large")
+        body = await read_limited_body(request)
         req = WebhookRequest(headers={k.lower(): v for k, v in request.headers.items()},
                              query=dict(request.query_params), body=body)
         try:
-            result = conn.handle_webhook(req)
+            # Verification may do blocking I/O (e.g. fetching Google certs): keep it off the event loop.
+            result = await run_in_threadpool(conn.handle_webhook, req)
         except VerificationError as e:
             log.warning("Rejected %s webhook: %s", platform, e)
             raise HTTPException(401, "Verification failed") from e
-        except (json.JSONDecodeError, UnicodeDecodeError) as e:
+        except (ValueError, TypeError, AttributeError, KeyError) as e:  # includes JSON/Unicode decode errors
+            log.warning("Malformed %s webhook: %s: %s", platform, type(e).__name__, e)
             raise HTTPException(400, "Malformed payload") from e
         if result.loaders:
             background.add_task(process, result.loaders)
@@ -133,7 +151,7 @@ def create_app(store: Store | None = None, connectors: dict[Platform, Connector]
         except (ValueError, sqlite3.IntegrityError) as e:
             raise HTTPException(422, str(e)) from e
         store.audit(actor, "bridge.create", f"id={bridge_id} name={body.name}")
-        return store.get_bridge(bridge_id)
+        return store.get_bridge(bridge_id) or {}
 
     @app.get("/v1/bridges/{bridge_id}")
     def get_bridge(bridge_id: int, _: str = Depends(require_api_key)) -> dict:
@@ -147,7 +165,7 @@ def create_app(store: Store | None = None, connectors: dict[Platform, Connector]
         if not store.set_enabled(bridge_id, body.enabled):
             raise HTTPException(404, "Bridge not found")
         store.audit(actor, "bridge.enable" if body.enabled else "bridge.disable", f"id={bridge_id}")
-        return store.get_bridge(bridge_id)
+        return store.get_bridge(bridge_id) or {}
 
     @app.delete("/v1/bridges/{bridge_id}", status_code=204)
     def delete_bridge(bridge_id: int, actor: str = Depends(require_api_key)) -> Response:

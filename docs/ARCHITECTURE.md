@@ -4,7 +4,7 @@
 
 | Layer | Module | Job |
 |---|---|---|
-| AI core | `esyncbridge_agents/ai.py` | `ask(turns, system_prompt, use_tools)`: the only place that talks to the model. It runs Gemini with automatic function calling over the available tools. |
+| AI core | `esyncbridge_agents/ai.py` | `ask(turns, system_prompt, use_tools, tool_filter)`: the only place that talks to the model. It runs an explicit Gemini function-calling loop over the tools the calling agent may use (built-in connectors and external MCP servers), capped by `MAX_TOOL_CALLS`. |
 | Registry | `esyncbridge_agents/tools.py` | Connectors and their tools. Decides which tools are available, based on which credentials are set and the write opt-in. |
 | Connectors | `esyncbridge_agents/connectors/` | Thin, validated clients for third-party APIs (Jira, Salesforce, GitHub and more). |
 | Surfaces | `esyncbridge_agents/adapters/`, `gateway/`, `mcp_server.py` | Convert a platform's input into `turns`, call the core, and send the reply back. |

@@ -35,12 +35,13 @@ import sys
 import threading
 import time
 from email.message import EmailMessage
+from typing import Any
 
 import requests
 
 from .. import config
 from ..models import CanonicalMessage, OutboundMessage, Platform
-from . import email_common
+from . import email_common, google_certs
 from .base import (
     HTTP_TIMEOUT,
     Connector,
@@ -70,7 +71,7 @@ class GmailConnector(Connector):
 
     def __init__(self):
         self._lock = threading.Lock()
-        self._creds: dict[tuple[str, str], object] = {}
+        self._creds: dict[tuple[str, str], Any] = {}
 
     def is_configured(self) -> bool:
         has_creds = bool(config.env("GMAIL_SERVICE_ACCOUNT_JSON")) or all(config.env(v) for v in OAUTH_ENV)
@@ -116,11 +117,10 @@ class GmailConnector(Connector):
         auth = req.headers.get("authorization", "")
         if not auth.lower().startswith("bearer "):
             raise VerificationError("missing bearer token")
-        from google.auth.transport import requests as g_requests
         from google.oauth2 import id_token
 
         try:
-            claims = id_token.verify_oauth2_token(auth[7:].strip(), g_requests.Request(),
+            claims = id_token.verify_oauth2_token(auth[7:].strip(), google_certs.request(),
                                                   audience=config.env("GMAIL_PUSH_AUDIENCE"))
         except Exception as e:
             raise VerificationError("invalid Pub/Sub push token") from e
@@ -187,7 +187,7 @@ class GmailConnector(Connector):
         msg["From"] = channel_id
         msg["To"] = ", ".join(recipients)
         msg["Subject"] = email_common.subject_for(out)
-        msg[email_common.SYNC_HEADER] = "1"
+        msg[email_common.SYNC_HEADER] = email_common.tag_value()
         msg.set_content(email_common.body_for(out))
         raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
         resp = requests.post(f"{API}/{channel_id}/messages/send", json={"raw": raw}, timeout=HTTP_TIMEOUT,

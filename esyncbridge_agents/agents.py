@@ -44,7 +44,11 @@ class Agent:
     channels: tuple[str, ...] | None = None  # None = any allow-listed channel
 
     def allows_tool(self, tool_name: str) -> bool:
-        return self.tools is None or any(fnmatch.fnmatch(tool_name, p) for p in self.tools)
+        """Glob match. A pattern without "__" never matches an MCP tool ("<server>__<tool>"), so "jira_*" cannot
+        reach tools of an MCP server named "jira_cloud"; allow those explicitly, e.g. "jira_cloud__*"."""
+        if self.tools is None:
+            return True
+        return any(fnmatch.fnmatchcase(tool_name, p) and ("__" in p or "__" not in tool_name) for p in self.tools)
 
     def allows_channel(self, channel: str) -> bool:
         return self.channels is None or channel in self.channels

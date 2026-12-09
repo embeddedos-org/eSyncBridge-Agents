@@ -16,14 +16,17 @@ Env: MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET, OUTLOOK_CLIENT_STATE, OUTLOOK
 """
 from __future__ import annotations
 
+import functools
 import re
+from typing import Any
+from urllib.parse import quote
 
 import requests
 
 from .. import config
 from ..models import CanonicalMessage, OutboundMessage, Platform
 from . import email_common, msgraph
-from .base import HTTP_TIMEOUT, Connector, WebhookRequest, WebhookResult, raise_for_response
+from .base import HTTP_TIMEOUT, Connector, Loader, WebhookRequest, WebhookResult, raise_for_response
 
 RESOURCE_RE = re.compile(r"users/(?P<user>[^/]+)/messages/(?P<msg>[^/?]+)", re.IGNORECASE)
 
@@ -36,12 +39,20 @@ class OutlookConnector(Connector):
         early, notes = msgraph.handle_notifications(req, "OUTLOOK_CLIENT_STATE")
         if early:
             return early
-        loaders = []
+        loaders: list[Loader] = []
         for n in notes:
-            resource = n.get("resource") or ""
-            if RESOURCE_RE.search(resource):
-                loaders.append(lambda r=resource: self.fetch(r))
+            path = self.resource_path(str(n.get("resource") or ""))
+            if path:
+                loaders.append(functools.partial(self.fetch, path))
         return WebhookResult(status=202, body={"ok": True}, loaders=loaders)
+
+    @staticmethod
+    def resource_path(resource: str) -> str | None:
+        """Exact-match the notification resource and rebuild the Graph path from its ids (never fetch raw input)."""
+        m = RESOURCE_RE.fullmatch(resource.lstrip("/"))
+        if not m:
+            return None
+        return f"users/{quote(m['user'], safe='@.-_')}/messages/{quote(m['msg'], safe='=-_')}"
 
     def fetch(self, resource: str) -> CanonicalMessage | None:
         fields = "id,subject,from,bodyPreview,receivedDateTime,hasAttachments,internetMessageHeaders"
@@ -70,11 +81,11 @@ class OutlookConnector(Connector):
 
     def send(self, channel_id: str, out: OutboundMessage) -> str:
         recipients = email_common.recipients_for("OUTLOOK_OUTBOUND_RECIPIENTS", channel_id)
-        message = {
+        message: dict[str, Any] = {
             "subject": email_common.subject_for(out),
             "body": {"contentType": "Text", "content": email_common.body_for(out)},
             "toRecipients": [{"emailAddress": {"address": r}} for r in recipients],
-            "internetMessageHeaders": [{"name": email_common.SYNC_HEADER, "value": "1"}],
+            "internetMessageHeaders": [{"name": email_common.SYNC_HEADER, "value": email_common.tag_value()}],
         }
         resp = requests.post(f"{msgraph.GRAPH}/users/{channel_id}/sendMail", timeout=HTTP_TIMEOUT,
                              headers={"Authorization": f"Bearer {msgraph.app_token()}"},

@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 
 from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 
 from .. import ai, config
 
@@ -32,13 +33,14 @@ def verify_google_token(authorization: str | None) -> None:
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(401, "Missing bearer token")
     token = authorization[7:].strip()
-    from google.auth.transport import requests as g_requests
     from google.oauth2 import id_token
+
+    from syncbridge.connectors.google_certs import request as cached_request  # caches Google's certs
 
     try:
         if audience.startswith("http"):
             # Audience = endpoint URL: Google-signed OIDC token for the add-on / Chat service account.
-            claims = id_token.verify_oauth2_token(token, g_requests.Request(), audience=audience)
+            claims = id_token.verify_oauth2_token(token, cached_request(), audience=audience)
             # Exact match: any Google Cloud service account can mint a Google-signed ID token for any audience,
             # so a "*.gserviceaccount.com" suffix check would accept tokens from anyone's project.
             expected = config.env("GOOGLE_CHAT_TOKEN_EMAIL", CHAT_ISSUER)
@@ -46,7 +48,7 @@ def verify_google_token(authorization: str | None) -> None:
                 raise ValueError("unexpected token email")
         else:
             # Audience = project number: JWT signed by chat@system.gserviceaccount.com.
-            claims = id_token.verify_token(token, g_requests.Request(), audience=audience, certs_url=CHAT_CERTS)
+            claims = id_token.verify_token(token, cached_request(), audience=audience, certs_url=CHAT_CERTS)
             if claims.get("iss") != CHAT_ISSUER:
                 raise ValueError("unexpected issuer")
     except Exception as e:
@@ -73,15 +75,22 @@ def build_response(text: str, addon: bool) -> dict:
 
 @router.post("/webhooks/google-chat")
 async def google_chat_event(request: Request, authorization: str | None = Header(default=None)) -> dict:
-    verify_google_token(authorization)
-    event = await request.json()
+    # Token verification and the AI call block (network I/O), so run them off the event loop.
+    await run_in_threadpool(verify_google_token, authorization)
+    try:
+        event = await request.json()
+    except ValueError as e:
+        raise HTTPException(400, "Malformed payload") from e
+    if not isinstance(event, dict):
+        raise HTTPException(400, "Malformed payload")
     text, addon = extract_text(event)
     if event.get("type") == "ADDED_TO_SPACE":
         return build_response(f"Hi! I'm {config.agent_name()}. Mention me or send me a message to ask a question.", False)
     if not text:
         return {}
     try:
-        answer = ai.ask([("user", text)], config.system_prompt() + "\n\nYou are replying in Google Chat.")
+        answer = await run_in_threadpool(
+            ai.ask, [("user", text)], config.system_prompt() + "\n\nYou are replying in Google Chat.")
     except Exception:
         log.exception("AI call failed")
         answer = "Sorry, I hit an error. Please try again."

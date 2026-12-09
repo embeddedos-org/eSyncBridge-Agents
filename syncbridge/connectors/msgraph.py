@@ -11,7 +11,6 @@ renewed. Create one with:  syncbridge-graph-subscribe <resource> <notification-u
 """
 from __future__ import annotations
 
-import hmac
 import json
 import re
 import sys
@@ -23,7 +22,7 @@ from html.parser import HTMLParser
 import requests
 
 from .. import config
-from .base import HTTP_TIMEOUT, VerificationError, WebhookRequest, WebhookResult, raise_for_response
+from .base import HTTP_TIMEOUT, VerificationError, WebhookRequest, WebhookResult, raise_for_response, safe_equals
 
 GRAPH = "https://graph.microsoft.com/v1.0"
 MS_ENV = ("MS_TENANT_ID", "MS_CLIENT_ID", "MS_CLIENT_SECRET")
@@ -62,9 +61,11 @@ def handle_notifications(req: WebhookRequest, client_state_env: str) -> tuple[We
         return WebhookResult(body=token, media_type="text/plain"), []
     expected = config.env(client_state_env) or ""
     payload = json.loads(req.body or b"{}")
-    notes = payload.get("value") or []
+    notes = payload.get("value") if isinstance(payload, dict) else None
+    if not isinstance(notes, list) or not all(isinstance(n, dict) for n in notes):
+        raise VerificationError("malformed Graph notification payload")
     for n in notes:  # every notification must carry our secret clientState
-        if not expected or not hmac.compare_digest(str(n.get("clientState", "")), expected):
+        if not safe_equals(str(n.get("clientState", "")), expected):
             raise VerificationError("bad Graph clientState")
     return None, notes
 

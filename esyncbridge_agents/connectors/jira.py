@@ -1,9 +1,11 @@
 """Jira Cloud connector (REST API v3). Auth: account email + API token."""
 from __future__ import annotations
 
+import re
+
 from .. import config
 from ..tools import register_connector, tool
-from .http import request
+from .http import ConnectorError, request
 
 register_connector(
     "jira",
@@ -70,12 +72,23 @@ def jira_search(jql: str, max_results: int = 10) -> list[dict]:
     return [_summary(i) for i in data.get("issues", [])]
 
 
+_ISSUE_KEY = re.compile(r"^(?:[A-Z][A-Z0-9_]+-\d+|\d+)$")
+
+
+def _issue_key(issue_key: str) -> str:
+    """Only real issue keys/ids reach the URL (blocks '../' path tricks from model- or webhook-supplied input)."""
+    key = (issue_key or "").strip().upper()
+    if not _ISSUE_KEY.match(key):
+        raise ConnectorError("Invalid Jira issue key")
+    return key
+
+
 @tool("jira")
 def jira_get_issue(issue_key: str) -> dict:
     """Get one Jira issue by key (e.g. 'ABC-123') including its description and latest comments."""
     issue = request(
         "GET",
-        f"{_base()}/rest/api/3/issue/{issue_key}",
+        f"{_base()}/rest/api/3/issue/{_issue_key(issue_key)}",
         auth=_auth(),
         params={"fields": "summary,status,assignee,priority,description,comment,labels,issuetype"},
     )
@@ -95,6 +108,7 @@ def jira_get_issue(issue_key: str) -> dict:
 @tool("jira", writes=True)
 def jira_add_comment(issue_key: str, comment: str) -> dict:
     """Add a comment to a Jira issue. Changes data in Jira."""
+    issue_key = _issue_key(issue_key)
     data = request(
         "POST",
         f"{_base()}/rest/api/3/issue/{issue_key}/comment",

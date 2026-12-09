@@ -78,6 +78,12 @@ services:
         sync: false
       - key: JIRA_API_TOKEN
         sync: false
+      - key: SF_INSTANCE_URL
+        sync: false
+      - key: SF_CLIENT_ID
+        sync: false
+      - key: SF_CLIENT_SECRET
+        sync: false
       - key: GITHUB_TOKEN
         sync: false
       - key: GITHUB_ORG

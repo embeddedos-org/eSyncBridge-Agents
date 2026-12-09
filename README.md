@@ -193,6 +193,7 @@ python -m esyncbridge_agents.adapters.slack_bot             # optional: Slack as
 Map channels into a bridge (admin key from `SYNCBRIDGE_API_KEYS`):
 
 ```bash
+SYNC_KEY="<one of your SYNCBRIDGE_API_KEYS>"
 curl -s -X POST https://<host>/sync/v1/bridges -H "Authorization: Bearer $SYNC_KEY" -H "Content-Type: application/json" \
   -d '{"name":"engineering","endpoints":[
         {"platform":"slack","channel_id":"C0123ABCD"},
@@ -207,12 +208,17 @@ SYNCBRIDGE_BRIDGES_JSON='[{"name":"engineering","endpoints":[{"platform":"slack"
 ```
 
 Per-platform app setup (scopes, webhook URLs, subscriptions): **[docs/SYNCBRIDGE.md](docs/SYNCBRIDGE.md)**.
+Every environment variable: **[docs/CONFIGURATION.md](docs/CONFIGURATION.md)**.
+
+To let agents answer inside bridged channels, set `AGENTS_ENABLED=true` and list the channels in
+`AGENT_ALLOWED_CHANNELS` (e.g. `slack:C0123ABCD,teams:<team-id>/<channel-id>`); see the
+[configuration reference](docs/CONFIGURATION.md#agents-inside-bridged-channels).
 
 ## HTTP API
 
 | Method | Path | Auth | What it does |
 |---|---|---|---|
-| GET | `/healthz` | public | Health check |
+| GET | `/healthz`, `/sync/healthz` | public | Health checks (gateway, SyncBridge) |
 | GET | `/v1/connectors`, `/v1/tools` | `AGENT_API_KEYS` | Agent connectors and tools |
 | POST | `/v1/tools/{name}` | `AGENT_API_KEYS` | Call one tool |
 | POST | `/v1/chat` | `AGENT_API_KEYS` | Ask an agent (`"agent"` field; default `default`) |

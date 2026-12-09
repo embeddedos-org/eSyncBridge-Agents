@@ -184,12 +184,12 @@ def remote_server() -> MCPServer:
 
 @pytest.fixture
 def calc_server(monkeypatch):
-    monkeypatch.setattr(mcp_client, "_transport", lambda cfg: remote_server())
+    monkeypatch.setattr(mcp_client, "_transport", lambda cfg, http_client=None: remote_server())
     monkeypatch.setenv("MCP_SERVERS", json.dumps([{"name": "calc", "url": "https://calc.example/mcp"}]))
     mcp_client.load(force=True)
     yield
     tools.unregister_connector("mcp:calc")
-    mcp_client._loaded_signature = None
+    mcp_client.reset()
 
 
 def test_mcp_tools_are_discovered_and_callable(calc_server, monkeypatch):
@@ -205,7 +205,7 @@ def test_mcp_tools_are_discovered_and_callable(calc_server, monkeypatch):
 
 
 def test_mcp_allow_list_and_read_only_override(monkeypatch):
-    monkeypatch.setattr(mcp_client, "_transport", lambda cfg: remote_server())
+    monkeypatch.setattr(mcp_client, "_transport", lambda cfg, http_client=None: remote_server())
     monkeypatch.setenv("MCP_SERVERS", json.dumps(
         [{"name": "calc", "url": "https://calc.example/mcp", "tools": ["add", "delete_*"], "read_only": True}]))
     try:
@@ -214,18 +214,18 @@ def test_mcp_allow_list_and_read_only_override(monkeypatch):
         assert {"calc__add", "calc__delete_thing"} <= names and "calc__fail" not in names
     finally:
         tools.unregister_connector("mcp:calc")
-        mcp_client._loaded_signature = None
+        mcp_client.reset()
 
 
 def test_unreachable_mcp_server_is_skipped(monkeypatch):
-    def down(cfg):
+    def down(cfg, http_client=None):
         raise ConnectionError("refused")
 
     monkeypatch.setattr(mcp_client, "_transport", down)
     monkeypatch.setenv("MCP_SERVERS", json.dumps([{"name": "down", "url": "https://down.example/mcp"}]))
     mcp_client.load(force=True)  # must not raise
     assert not [t for t in tools.all_tools() if t.connector == "mcp:down"]
-    mcp_client._loaded_signature = None
+    mcp_client.reset()
 
 
 def test_mcp_server_config_validation():

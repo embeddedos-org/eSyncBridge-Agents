@@ -12,10 +12,10 @@ Env: ZOOM_WEBHOOK_SECRET, ZOOM_CLIENT_ID, ZOOM_CLIENT_SECRET, ZOOM_BOT_JID, ZOOM
 from __future__ import annotations
 
 import base64
-import hmac
 import json
 import threading
 import time
+from typing import Any
 
 import requests
 
@@ -31,6 +31,7 @@ from .base import (
     hmac_hex,
     raise_for_response,
     ready,
+    safe_equals,
     truncate,
 )
 
@@ -49,7 +50,7 @@ class ZoomConnector(Connector):
         ts = req.headers.get("x-zm-request-timestamp")
         check_timestamp(ts)
         expected = "v0=" + hmac_hex(config.env("ZOOM_WEBHOOK_SECRET") or "", f"v0:{ts}:".encode() + req.body)
-        if not hmac.compare_digest(expected, req.headers.get("x-zm-signature", "")):
+        if not safe_equals(expected, req.headers.get("x-zm-signature")):
             raise VerificationError("bad Zoom signature")
 
     def handle_webhook(self, req: WebhookRequest) -> WebhookResult:
@@ -97,7 +98,7 @@ class ZoomConnector(Connector):
             return self._token[0]
 
     def send(self, channel_id: str, out: OutboundMessage) -> str:
-        body = {
+        body: dict[str, Any] = {
             "robot_jid": config.env("ZOOM_BOT_JID"), "to_jid": channel_id, "account_id": config.env("ZOOM_ACCOUNT_ID"),
             "content": {"head": {"text": f"{out.author} ({out.source_label})"},
                         "body": [{"type": "message", "text": truncate(out.text)}]},

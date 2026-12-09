@@ -60,8 +60,8 @@ each bridged channel.
 
 ### Outlook mail (`MS_*`, `OUTLOOK_CLIENT_STATE`, optional `OUTLOOK_INCLUDE_PREVIEW`, `OUTLOOK_OUTBOUND_RECIPIENTS`)
 - Email → chat: application permission `Mail.Read`. **Restrict it to the mailboxes you intend** with an Exchange
-  Online application access policy. Subscribe to `users/<user-id>/mailFolders('inbox')/messages` (renew within
-  ~7 days). By default only sender and subject are bridged; `OUTLOOK_INCLUDE_PREVIEW=true` adds Graph's short `bodyPreview`.
+  Online application access policy. Subscribe (mail subscriptions can last up to ~7 days; renew before expiry):
+  `syncbridge-graph-subscribe "users/<user-id>/mailFolders('inbox')/messages" https://<host>/sync/webhooks/outlook <OUTLOOK_CLIENT_STATE> 10000`. By default only sender and subject are bridged; `OUTLOOK_INCLUDE_PREVIEW=true` adds Graph's short `bodyPreview`.
 - Chat → email: application permission `Mail.Send` (restrict it the same way) and
   `OUTLOOK_OUTBOUND_RECIPIENTS='{"<mailbox>": ["team@example.com"]}'`. Without an entry, sending to that mailbox
   endpoint fails permanently and is logged as failed.

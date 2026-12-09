@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import hashlib
-import hmac
 
 from fastapi import Header, HTTPException, status
 
 from . import config
+from .connectors.base import safe_equals
 
 
 def key_from_headers(authorization: str | None, x_api_key: str | None) -> str | None:
@@ -30,6 +30,6 @@ def require_api_key(
     if not keys:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "No admin API keys configured (SYNCBRIDGE_API_KEYS)")
     key = key_from_headers(authorization, x_api_key)
-    if not key or not any(hmac.compare_digest(key, k) for k in keys):
+    if not key or not any(safe_equals(key, k) for k in keys):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or missing API key")
     return key_id(key)

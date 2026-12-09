@@ -20,12 +20,16 @@ Safety:
   * A tool counts as a *write* tool unless the server marks it readOnlyHint=true or the entry sets "read_only": true,
     so by default it is hidden until ALLOW_WRITE_TOOLS=true.
   * Tool output is untrusted input to the model (prompt-injection risk). Results are size-capped.
-  * Stdio servers run as subprocesses with only the env vars you list in env_passthrough.
+  * Stdio servers run as subprocesses with the MCP SDK's minimal default environment plus the env vars you list
+    in env_passthrough.
+  * A server that is down is retried at most every RETRY_SECONDS. Note: this service's own /mcp endpoint lists
+    tools once at startup, so tools of a server that came up later appear there after a restart.
 """
 from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import contextlib
 import fnmatch
 import inspect
 import json
@@ -34,6 +38,7 @@ import logging
 import os
 import re
 import threading
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -76,9 +81,13 @@ def parse_servers(raw: Any) -> list[ServerConfig]:
             if not isinstance(entry, dict):
                 raise TypeError("entry must be an object")
             name = str(entry.get("name", ""))
-            if not NAME_RE.match(name) or name in seen:
-                raise ValueError("name must match [a-z][a-z0-9_]{0,31} and be unique")
+            if not NAME_RE.match(name) or "__" in name or name in seen:
+                raise ValueError("name must match [a-z][a-z0-9_]{0,31}, contain no '__', and be unique")
             url, command = entry.get("url"), entry.get("command")
+            for key, kind in (("url", str), ("command", str), ("args", list), ("headers_env", dict),
+                              ("env_passthrough", list), ("tools", list)):
+                if entry.get(key) is not None and not isinstance(entry[key], kind):
+                    raise TypeError(f"'{key}' must be a {kind.__name__}")
             if bool(url) == bool(command):
                 raise ValueError("set exactly one of 'url' or 'command'")
             if url and not (url.startswith("https://") or re.match(r"^http://(localhost|127\.0\.0\.1)(:\d+)?/", url)):
@@ -94,7 +103,7 @@ def parse_servers(raw: Any) -> list[ServerConfig]:
                 timeout=float(entry.get("timeout", 30)),
             ))
             seen.add(name)
-        except (ValueError, TypeError) as e:
+        except (ValueError, TypeError, AttributeError) as e:
             log.error("MCP_SERVERS entry %d skipped: %s", i, e)
     return out
 
@@ -117,26 +126,39 @@ def configured_servers() -> list[ServerConfig]:
 
 # ---- transport + async calls ----------------------------------------------------------------------------------------
 
-def _transport(cfg: ServerConfig):
+def _transport(cfg: ServerConfig, http_client: Any = None):
     """What mcp.Client connects to. Tests replace this to connect to an in-process server."""
     if cfg.url:
-        import httpx2
         from mcp.client.streamable_http import streamable_http_client
 
-        headers = {h: config.env(var) for h, var in cfg.headers_env if config.env(var)}
-        http = httpx2.AsyncClient(headers=headers, timeout=httpx2.Timeout(cfg.timeout, read=max(cfg.timeout, 60)))
-        return streamable_http_client(cfg.url, http_client=http)
+        return streamable_http_client(cfg.url, http_client=http_client)
     from mcp.client.stdio import StdioServerParameters
 
     env = {k: os.environ[k] for k in cfg.env_passthrough if k in os.environ}
-    return StdioServerParameters(command=cfg.command, args=list(cfg.args), env=env)
+    return StdioServerParameters(command=cfg.command or "", args=list(cfg.args), env=env)
+
+
+@contextlib.asynccontextmanager
+async def _session(cfg: ServerConfig):
+    """An initialized MCP client session; the HTTP client we create is always closed afterwards."""
+    from mcp import Client
+
+    async with contextlib.AsyncExitStack() as stack:
+        http_client = None
+        if cfg.url:
+            import httpx2
+
+            headers = {h: v for h, var in cfg.headers_env if (v := config.env(var))}
+            http_client = await stack.enter_async_context(httpx2.AsyncClient(
+                headers=headers, timeout=httpx2.Timeout(cfg.timeout, read=max(cfg.timeout, 60))))
+        client = await stack.enter_async_context(
+            Client(_transport(cfg, http_client), read_timeout_seconds=cfg.timeout))
+        yield client
 
 
 async def _list_tools_async(cfg: ServerConfig) -> list[Any]:
-    from mcp import Client
-
     found: list[Any] = []
-    async with Client(_transport(cfg), read_timeout_seconds=cfg.timeout) as client:
+    async with _session(cfg) as client:
         cursor = None
         for _ in range(50):  # pagination guard
             res = await client.list_tools(cursor=cursor)
@@ -148,16 +170,25 @@ async def _list_tools_async(cfg: ServerConfig) -> list[Any]:
 
 
 async def _call_tool_async(cfg: ServerConfig, tool: str, arguments: dict[str, Any]) -> Any:
-    from mcp import Client
-
-    async with Client(_transport(cfg), read_timeout_seconds=cfg.timeout) as client:
+    async with _session(cfg) as client:
         return await client.call_tool(tool, arguments)
 
 
+async def _with_timeout(coro, timeout: float):
+    return await asyncio.wait_for(coro, timeout)
+
+
 def _run(coro, timeout: float):
-    """Run a coroutine to completion from sync code, even if the caller is inside an event loop."""
-    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-        return pool.submit(asyncio.run, coro).result(timeout=timeout)
+    """Run a coroutine from sync code (even inside an event loop) and give up after `timeout` seconds.
+
+    The timeout is enforced inside the coroutine (asyncio.wait_for cancels it and closes the session/subprocess),
+    and the worker pool is not joined, so a stuck server cannot block the caller.
+    """
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    try:
+        return pool.submit(asyncio.run, _with_timeout(coro, timeout)).result(timeout=timeout + 5)
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
 
 # ---- conversion -----------------------------------------------------------------------------------------------------
@@ -207,9 +238,12 @@ def _make_func(cfg: ServerConfig, remote_name: str, name: str, schema: dict, des
     props, required = schema.get("properties") or {}, set(schema.get("required") or [])
     params, annotations = [], {}
     for pname, pschema in props.items():
-        if not pname.isidentifier() or keyword.iskeyword(pname):
-            continue
-        py = _PY_TYPES.get((pschema or {}).get("type"), Any)
+        if not pname.isidentifier() or keyword.iskeyword(pname) or pname.startswith("_"):
+            continue  # not expressible as a Python keyword argument; still in the JSON schema used by the model
+        json_type = (pschema or {}).get("type")
+        if isinstance(json_type, list):  # e.g. ["string", "null"]
+            json_type = next((t for t in json_type if t != "null"), None)
+        py: Any = _PY_TYPES.get(json_type, Any) if isinstance(json_type, str) else Any
         if pname in required:
             params.append(inspect.Parameter(pname, inspect.Parameter.KEYWORD_ONLY, annotation=py))
             annotations[pname] = py
@@ -219,7 +253,7 @@ def _make_func(cfg: ServerConfig, remote_name: str, name: str, schema: dict, des
     call.__name__ = name
     call.__qualname__ = name
     call.__doc__ = description
-    call.__signature__ = inspect.Signature(params)
+    call.__signature__ = inspect.Signature(params)  # type: ignore[attr-defined]
     call.__annotations__ = annotations
     return call
 
@@ -245,23 +279,50 @@ def register_server(cfg: ServerConfig, remote_tools: list[Any]) -> list[str]:
     return names
 
 
+RETRY_SECONDS = 300
+_retry_at: dict[str, float] = {}  # server name -> when to retry discovery after a failure
+
+
+def reset() -> None:
+    """Forget discovery state (tests, or to force a full re-discovery)."""
+    global _loaded_signature
+    with _lock:
+        _loaded_signature = None
+        _retry_at.clear()
+
+
 def load(force: bool = False) -> None:
-    """Discover tools on every configured server once per process (or again if the config changed)."""
+    """Discover tools once per config; retry servers that failed, at most every RETRY_SECONDS."""
     global _loaded_signature
     servers = configured_servers()
     signature = repr(servers)
+    now = time.time()
     with _lock:
-        if not force and signature == _loaded_signature:
-            return
-        _loaded_signature = signature
-    for cfg in servers:
+        if force or signature != _loaded_signature:
+            _loaded_signature = signature
+            _retry_at.clear()
+            todo = servers
+            current = {c.connector for c in servers}
+            for c in tools.connectors():  # drop servers removed from the config
+                if c.name.startswith("mcp:") and c.name not in current:
+                    tools.unregister_connector(c.name)
+        else:
+            todo = [c for c in servers if _retry_at.get(c.name, float("inf")) <= now]
+            if not todo:
+                return
+        for cfg in todo:
+            _retry_at.pop(cfg.name, None)
+    for cfg in todo:
         try:
             remote = _run(_list_tools_async(cfg), timeout=cfg.timeout + 10)
             names = register_server(cfg, remote)
             log.info("MCP server %s: %d tool(s) registered", cfg.name, len(names))
         except Exception as e:  # noqa: BLE001 - one bad server must not break the others
             tools.unregister_connector(cfg.connector)
-            log.error("MCP server %s unavailable: %s: %s", cfg.name, type(e).__name__, e)
+            with _lock:
+                _retry_at[cfg.name] = time.time() + RETRY_SECONDS
+            log.error("MCP server %s unavailable (retry in %ss): %s: %s", cfg.name, RETRY_SECONDS,
+                      type(e).__name__, e)
 
 
 def status() -> list[dict]:

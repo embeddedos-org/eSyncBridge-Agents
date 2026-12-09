@@ -79,6 +79,13 @@ class Connector:
 
 # ---- shared helpers ---------------------------------------------------------------------------------------------
 
+def safe_equals(a: str | None, b: str | None) -> bool:
+    """Constant-time comparison that never raises (non-ASCII header values make compare_digest raise on str)."""
+    if not a or not b:
+        return False
+    return hmac.compare_digest(a.encode("utf-8", "surrogateescape"), b.encode("utf-8", "surrogateescape"))
+
+
 def hmac_hex(secret: str, data: bytes, algo=hashlib.sha256) -> str:
     return hmac.new(secret.encode(), data, algo).hexdigest()
 

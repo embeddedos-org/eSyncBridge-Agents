@@ -12,7 +12,7 @@ Requires the Jira connector env vars (JIRA_BASE_URL, JIRA_EMAIL, JIRA_API_TOKEN)
 from __future__ import annotations
 
 import logging
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel
@@ -52,7 +52,7 @@ def jira_event(event: JiraEvent, x_webhook_secret: str | None = Header(default=N
     if event.action == "reply" and event.question:
         prompt += f"\n\nQuestion:\n{event.question}"
     answer = ai.ask([("user", prompt)], use_tools=False) or ""
-    result = {"issue_key": event.issue_key, "action": event.action, "text": answer}
+    result: dict[str, Any] = {"issue_key": event.issue_key, "action": event.action, "text": answer}
     if event.post_comment and answer:
         jira.jira_add_comment(event.issue_key, f"[{config.agent_name()} - {event.action}]\n{answer}")
         result["commented"] = True

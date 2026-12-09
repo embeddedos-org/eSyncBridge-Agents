@@ -10,6 +10,7 @@ Type hints and the docstring become the tool's schema and description, so keep b
 from __future__ import annotations
 
 import inspect
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -54,11 +55,13 @@ class Connector:
 
 _TOOLS: dict[str, Tool] = {}
 _CONNECTORS: dict[str, Connector] = {}
+_LOCK = threading.RLock()  # MCP re-discovery can change the registry while requests read it
 
 
 def register_connector(name: str, description: str, required_env: tuple[str, ...]) -> Connector:
     connector = Connector(name, description, required_env)
-    _CONNECTORS[name] = connector
+    with _LOCK:
+        _CONNECTORS[name] = connector
     return connector
 
 
@@ -70,7 +73,8 @@ def tool(connector: str, writes: bool = False):
         if name in _TOOLS:
             raise ValueError(f"Duplicate tool name: {name}")
         description = inspect.getdoc(func) or name
-        _TOOLS[name] = Tool(name, func, connector, writes, description)
+        with _LOCK:
+            _TOOLS[name] = Tool(name, func, connector, writes, description)
         return func
 
     return decorator
@@ -78,29 +82,34 @@ def tool(connector: str, writes: bool = False):
 
 def register_tool(t: Tool) -> None:
     """Register a prebuilt tool (used for tools discovered on external MCP servers)."""
-    if t.name in _TOOLS:
-        raise ValueError(f"Duplicate tool name: {t.name}")
-    _TOOLS[t.name] = t
+    with _LOCK:
+        if t.name in _TOOLS:
+            raise ValueError(f"Duplicate tool name: {t.name}")
+        _TOOLS[t.name] = t
 
 
 def unregister_connector(name: str) -> None:
     """Remove a connector and all its tools (used when re-discovering an external MCP server)."""
-    _CONNECTORS.pop(name, None)
-    for tool_name in [n for n, t in _TOOLS.items() if t.connector == name]:
-        del _TOOLS[tool_name]
+    with _LOCK:
+        _CONNECTORS.pop(name, None)
+        for tool_name in [n for n, t in _TOOLS.items() if t.connector == name]:
+            del _TOOLS[tool_name]
 
 
 def connectors() -> list[Connector]:
-    return list(_CONNECTORS.values())
+    with _LOCK:
+        return list(_CONNECTORS.values())
 
 
 def available(include_writes: bool | None = None) -> list[Tool]:
     """Tools whose connector is configured. Write tools only if ALLOW_WRITE_TOOLS is on."""
     if include_writes is None:
         include_writes = config.allow_write_tools()
+    with _LOCK:
+        snapshot, conns = list(_TOOLS.values()), dict(_CONNECTORS)
     out = []
-    for t in _TOOLS.values():
-        c = _CONNECTORS.get(t.connector)
+    for t in snapshot:
+        c = conns.get(t.connector)
         if c is None or not c.is_configured():
             continue
         if t.writes and not include_writes:
@@ -111,7 +120,8 @@ def available(include_writes: bool | None = None) -> list[Tool]:
 
 def all_tools() -> list[Tool]:
     """Every registered tool, configured or not (for status pages)."""
-    return list(_TOOLS.values())
+    with _LOCK:
+        return list(_TOOLS.values())
 
 
 def get_any(name: str) -> Tool | None:

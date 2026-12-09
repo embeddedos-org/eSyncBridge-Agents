@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+import time
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
 from .models import CanonicalMessage, ChannelRef, Platform
@@ -77,7 +79,8 @@ class Store:
 
     # ---- bridges -------------------------------------------------------------------------------------------------
 
-    def create_bridge(self, name: str, endpoints: list[tuple[Platform, str, str]], tenant: str = "default") -> int:
+    def create_bridge(self, name: str, endpoints: Sequence[tuple[Platform | str, str, str]],
+                      tenant: str = "default") -> int:
         if len(endpoints) < 2:
             raise ValueError("A bridge needs at least two endpoints")
         for platform, channel_id, direction in endpoints:
@@ -92,7 +95,7 @@ class Store:
                 cur = self._db.execute(
                     "INSERT INTO bridges (tenant, name, created_at) VALUES (?, ?, ?)", (tenant, name, _now())
                 )
-                bridge_id = cur.lastrowid
+                bridge_id = int(cur.lastrowid or 0)
                 self._db.executemany(
                     "INSERT INTO bridge_endpoints (bridge_id, platform, channel_id, direction) VALUES (?, ?, ?, ?)",
                     [(bridge_id, str(Platform(p)), c, d) for p, c, d in endpoints],
@@ -197,6 +200,7 @@ class Store:
                 JOIN message_links other ON other.group_id = me.group_id
                 WHERE me.platform = ? AND me.channel_id = ? AND me.message_id = ?
                   AND other.platform = ? AND other.channel_id = ?
+                ORDER BY other.is_origin ASC, other.rowid DESC
                 LIMIT 1
                 """,
                 (str(source.platform), source.channel_id, message_id, str(dest.platform), dest.channel_id),
@@ -234,7 +238,18 @@ class Store:
             rows = self._db.execute("SELECT * FROM audit ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
         return [dict(r) for r in rows]
 
+    _last_purge = 0.0
+
+    def maybe_purge(self, days: int, interval: float = 3600, force: bool = False) -> int:
+        """Purge old rows at most once per `interval` seconds (called after background work)."""
+        now = time.time()
+        if not force and now - self._last_purge < interval:
+            return 0
+        self._last_purge = now
+        return self.purge_older_than(days)
+
     def purge_older_than(self, days: int) -> int:
+        days = max(1, int(days))  # 0 or negative would wipe the dedup links and cause re-delivery
         cutoff = (datetime.now(UTC) - timedelta(days=days)).isoformat()
         with self._lock:
             n = 0

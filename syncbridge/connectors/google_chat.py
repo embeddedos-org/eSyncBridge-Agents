@@ -25,6 +25,7 @@ import requests
 
 from .. import config
 from ..models import CanonicalMessage, OutboundMessage, Platform
+from . import google_certs
 from .base import (
     HTTP_TIMEOUT,
     Connector,
@@ -63,17 +64,17 @@ class GoogleChatConnector(Connector):
         if not auth.lower().startswith("bearer "):
             raise VerificationError("missing bearer token")
         token = auth[7:].strip()
-        from google.auth.transport import requests as g_requests
         from google.oauth2 import id_token
 
         try:
             if audience.startswith("http"):
-                claims = id_token.verify_oauth2_token(token, g_requests.Request(), audience=audience)
+                claims = id_token.verify_oauth2_token(token, google_certs.request(), audience=audience)
                 expected = config.env("SYNC_GOOGLE_CHAT_TOKEN_EMAIL", CHAT_ISSUER)
                 if claims.get("email") != expected or not claims.get("email_verified", False):
                     raise ValueError("unexpected token email")
             else:
-                claims = id_token.verify_token(token, g_requests.Request(), audience=audience, certs_url=CHAT_CERTS)
+                claims = id_token.verify_token(token, google_certs.request(), audience=audience,
+                                               certs_url=CHAT_CERTS)
                 if claims.get("iss") != CHAT_ISSUER:
                     raise ValueError("unexpected issuer")
         except Exception as e:
@@ -108,6 +109,7 @@ class GoogleChatConnector(Connector):
             thread_id=thread if thread and m.get("threadReply") else None,
             timestamp=m.get("createTime"),
             has_attachments=bool(m.get("attachment")),
+            aliases=(thread,) if thread else (),  # lets replies in this thread map back to the bridged copies
         )
 
     def _token(self) -> str:
@@ -128,10 +130,12 @@ class GoogleChatConnector(Connector):
     def send(self, channel_id: str, out: OutboundMessage) -> str:
         body: dict = {"text": gchat_escape(truncate(self.format_text(out)))}
         params = {}
-        if out.thread_id:
+        if out.thread_id and "/threads/" in out.thread_id:
             body["thread"] = {"name": out.thread_id}
             params["messageReplyOption"] = "REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD"
         resp = requests.post(f"{API}/{channel_id}/messages", json=body, params=params, timeout=HTTP_TIMEOUT,
                              headers={"Authorization": f"Bearer {self._token()}"})
         raise_for_response(resp, "Google Chat create message")
-        return resp.json()["name"]
+        data = resp.json()
+        # Link the thread name: replies arrive with thread.name, and replies are posted into a thread by name.
+        return (data.get("thread") or {}).get("name") or data["name"]

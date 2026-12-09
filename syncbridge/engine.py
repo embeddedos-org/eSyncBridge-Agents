@@ -6,6 +6,8 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+import requests
+
 from .connectors.base import Connector, DeliveryError
 from .models import LABELS, CanonicalMessage, ChannelRef, OutboundMessage, Platform
 from .store import Store
@@ -33,6 +35,8 @@ class SyncEngine:
         group_id = self.store.claim_origin(msg)
         if group_id is None:
             return HandleResult("duplicate")  # webhook retry, or an echo of a copy we posted
+        for alias in msg.aliases:  # extra ids for the same message, e.g. a Google Chat thread name
+            self.store.link(group_id, msg.source, alias)
 
         source_conn = self.connectors.get(msg.platform)
         author = source_conn.display_name(msg) if source_conn else (msg.sender_name or msg.sender_id)
@@ -74,8 +78,11 @@ class SyncEngine:
                 error = str(e)
                 if not e.retryable:
                     break
-            except Exception as e:  # noqa: BLE001 - network errors etc. are retryable
+            except requests.ConnectionError as e:  # never reached the platform (incl. connect timeouts): safe to retry
                 error = f"{type(e).__name__}: {e}"
+            except Exception as e:  # noqa: BLE001 - read timeouts, bad responses: the post may have landed, don't repeat
+                error = f"{type(e).__name__}: {e}"
+                break
             if attempt < self.max_attempts:
                 self.sleep(2 ** (attempt - 1))
         log.warning("Delivery to %s:%s failed after %d attempt(s): %s", dest.platform, dest.channel_id, attempt, error)
