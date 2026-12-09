@@ -1,5 +1,5 @@
-from eos_agent import tools
-from eos_agent.connectors import jira
+from esyncbridge_agents import tools
+from esyncbridge_agents.connectors import jira
 
 tools.load_all()
 
@@ -38,8 +38,8 @@ def test_adf_round_trip():
 def test_salesforce_rejects_non_select(monkeypatch):
     import pytest
 
-    from eos_agent.connectors import salesforce
-    from eos_agent.connectors.http import ConnectorError
+    from esyncbridge_agents.connectors import salesforce
+    from esyncbridge_agents.connectors.http import ConnectorError
 
     with pytest.raises(ConnectorError):
         salesforce.salesforce_query("DELETE FROM Account")

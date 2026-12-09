@@ -1,0 +1,104 @@
+"""Connector contract. One connector per platform; each owns its webhook verification, parsing and sending."""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+
+import requests
+
+from .. import config
+from ..models import CanonicalMessage, OutboundMessage, Platform
+
+HTTP_TIMEOUT = 15
+
+
+class VerificationError(Exception):
+    """Inbound request failed authenticity checks. Maps to HTTP 401."""
+
+
+class DeliveryError(Exception):
+    """Outbound send failed. `retryable` tells the engine whether to try again."""
+
+    def __init__(self, message: str, retryable: bool = True):
+        super().__init__(message)
+        self.retryable = retryable
+
+
+@dataclass
+class WebhookRequest:
+    headers: Mapping[str, str]  # lower-cased names
+    query: Mapping[str, str]
+    body: bytes
+
+
+# A loader returns the normalized message, or None to skip. Loaders run after the HTTP response is sent,
+# so they may call the platform API (e.g. Webex and Graph webhooks carry only an id).
+Loader = Callable[[], CanonicalMessage | None]
+
+
+@dataclass
+class WebhookResult:
+    status: int = 200
+    body: dict | str | None = None
+    media_type: str = "application/json"
+    loaders: list[Loader] = field(default_factory=list)
+
+
+def ready(msg: CanonicalMessage) -> Loader:
+    return lambda: msg
+
+
+class Connector:
+    platform: Platform
+    required_env: tuple[str, ...] = ()
+    can_receive: bool = True
+    can_send: bool = True
+
+    def is_configured(self) -> bool:
+        return all(config.env(name) for name in self.required_env)
+
+    def handle_webhook(self, req: WebhookRequest) -> WebhookResult:
+        raise NotImplementedError
+
+    def send(self, channel_id: str, out: OutboundMessage) -> str:
+        """Post to the destination channel and return the platform's message id ('' if the platform gives none)."""
+        raise DeliveryError(f"{self.platform} does not support sending", retryable=False)
+
+    def display_name(self, msg: CanonicalMessage) -> str:
+        return msg.sender_name or msg.sender_id
+
+    def format_text(self, out: OutboundMessage) -> str:
+        header = f"{out.author} ({out.source_label})"
+        if out.subject:
+            header += f" - {out.subject}"
+        return f"{header}: {out.text}" if out.text else header
+
+
+# ---- shared helpers ---------------------------------------------------------------------------------------------
+
+def hmac_hex(secret: str, data: bytes, algo=hashlib.sha256) -> str:
+    return hmac.new(secret.encode(), data, algo).hexdigest()
+
+
+def check_timestamp(ts: str | None, max_skew: int = 300) -> None:
+    try:
+        ts_int = int(ts or "")
+    except ValueError as e:
+        raise VerificationError("missing or bad timestamp") from e
+    if abs(time.time() - ts_int) > max_skew:
+        raise VerificationError("stale request timestamp")
+
+
+def raise_for_response(resp: requests.Response, what: str) -> None:
+    if resp.status_code < 400:
+        return
+    retryable = resp.status_code == 429 or resp.status_code >= 500
+    raise DeliveryError(f"{what} failed: HTTP {resp.status_code} {resp.text[:200]}", retryable=retryable)
+
+
+def truncate(text: str, limit: int | None = None) -> str:
+    limit = limit or config.max_text_chars()
+    return text if len(text) <= limit else text[: limit - 1] + "…"

@@ -16,7 +16,7 @@ services:
     runtime: python
     plan: starter
     buildCommand: pip install .
-    startCommand: uvicorn eos_agent.gateway.app:app --host 0.0.0.0 --port $PORT
+    startCommand: uvicorn esyncbridge_agents.gateway.app:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /healthz
     envVars:
       - fromGroup: eos-agent-shared
@@ -42,6 +42,13 @@ services:
         sync: false
       - key: GOOGLE_CHAT_AUDIENCE
         sync: false
+      # SyncBridge message sync at /sync (off until you set it to true and add connector secrets, see docs/SYNCBRIDGE.md)
+      - key: SYNCBRIDGE_ENABLED
+        value: "false"
+      - key: SYNCBRIDGE_API_KEYS
+        generateValue: true
+      - key: SYNCBRIDGE_BRIDGES_JSON   # channel mappings as config; survives restarts without a persistent disk
+        sync: false
 
   # Slack bot (Socket Mode: outbound connection, no public URL)
   - type: worker
@@ -49,7 +56,7 @@ services:
     runtime: python
     plan: starter
     buildCommand: pip install .
-    startCommand: python -m eos_agent.adapters.slack_bot
+    startCommand: python -m esyncbridge_agents.adapters.slack_bot
     envVars:
       - fromGroup: eos-agent-shared
       - key: SLACK_BOT_TOKEN

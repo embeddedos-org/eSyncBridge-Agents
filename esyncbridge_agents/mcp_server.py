@@ -2,7 +2,7 @@
 
 Two ways to run it:
   * Remote (Streamable HTTP): mounted by the gateway at https://<gateway>/mcp, protected by EOS_API_KEYS.
-  * Local (stdio), e.g. for Claude Desktop or other MCP clients:  python -m eos_agent.mcp_server
+  * Local (stdio), e.g. for Claude Desktop or other MCP clients:  python -m esyncbridge_agents.mcp_server
 """
 from __future__ import annotations
 

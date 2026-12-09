@@ -55,7 +55,7 @@ def test_jira_webhook_rejects_bad_secret(client, monkeypatch):
 
 
 def test_jira_webhook_comments_back(client, monkeypatch, fake_ai):
-    from eos_agent.connectors import jira
+    from esyncbridge_agents.connectors import jira
 
     for k, v in {"JIRA_WEBHOOK_SECRET": "s3cret", "JIRA_BASE_URL": "https://x.atlassian.net",
                  "JIRA_EMAIL": "a@b.c", "JIRA_API_TOKEN": "t"}.items():
@@ -88,7 +88,7 @@ def test_google_chat_rejects_bad_token(client, monkeypatch):
 
 
 def test_google_chat_formats():
-    from eos_agent.adapters.google_chat import build_response, extract_text
+    from esyncbridge_agents.adapters.google_chat import build_response, extract_text
 
     assert extract_text({"type": "MESSAGE", "message": {"argumentText": " hi"}}) == (" hi", False)
     addon = {"chat": {"messagePayload": {"message": {"text": "yo"}}}}

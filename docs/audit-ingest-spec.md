@@ -1,6 +1,6 @@
 # EoS Agents — Audit Log Ingestion (Google Admin SDK Reports API) — Spec
 
-Part of `eos-agents` (`connectors/gworkspace/` + `services/audit_ingest/`). This is the
+Part of `eSyncBridge-Agents` (formerly `eos-agents`) (`connectors/gworkspace/` + `services/audit_ingest/`). This is the
 **no-upgrade** path to the same data BigQuery audit export would give you: it pulls Google
 Workspace **login, OAuth-token, admin, SAML, Drive** (etc.) audit events on a schedule into
 your own store, where the platform can query, alert, and retain them.
@@ -30,7 +30,7 @@ These steps are complete — the poller can authenticate today:
 ## 1. What you're building
 
 ```
-Google Workspace --(Reports API)--> services/audit_ingest --> BigQuery --> queries / alerts / eos-agents
+Google Workspace --(Reports API)--> services/audit_ingest --> BigQuery --> queries / alerts / eSyncBridge-Agents
      login / token / admin / saml / drive audit streams
 ```
 

@@ -2,7 +2,7 @@
 
 A connector links EoS Agent to a third-party system. Once you register it, its tools work everywhere: in the Slack and Google Chat bots (through Gemini function calling), at `/v1/tools`, and over MCP.
 
-## 1. Create `eos_agent/connectors/<name>.py`
+## 1. Create `esyncbridge_agents/connectors/<name>.py`
 
 ```python
 from .. import config
@@ -34,7 +34,7 @@ def notion_create_page(parent_id: str, title: str) -> dict:
 
 ## 2. Register it
 
-Add the module to the import line in `eos_agent/connectors/__init__.py`.
+Add the module to the import line in `esyncbridge_agents/connectors/__init__.py`.
 
 ## 3. Configure and deploy
 

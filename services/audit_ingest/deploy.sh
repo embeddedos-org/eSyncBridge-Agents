@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-shot deploy for the eos-agents Workspace audit poller.
+# One-shot deploy for the eSyncBridge-Agents Workspace audit poller.
 # Run from this folder in Cloud Shell (or any machine with gcloud + bq).
 # It is idempotent — safe to re-run.
 set -euo pipefail
