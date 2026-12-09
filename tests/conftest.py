@@ -6,7 +6,7 @@ import pytest
 for var in list(os.environ):
     if var.startswith(("JIRA_", "SF_", "GITHUB_", "SLACK_", "GEMINI_", "GOOGLE_CHAT_", "EOS_", "ALLOW_WRITE",
                        "SYNC_", "SYNCBRIDGE_", "WEBEX_", "ZOOM_", "MS_", "TEAMS_", "OUTLOOK_", "AGENT", "ORG_NAME",
-                       "SYSTEM_PROMPT")):
+                       "SYSTEM_PROMPT", "ANTHROPIC_", "OPENAI_", "AI_PROVIDER", "MCP_", "NODE")):
         os.environ.pop(var)
 
 API_KEY = "test-key-123"
@@ -32,9 +32,9 @@ def auth():
 def fake_ai(monkeypatch):
     calls = []
 
-    def fake_ask(turns, system_prompt=None, use_tools=True, tool_filter=None):
+    def fake_ask(turns, system_prompt=None, use_tools=True, tool_filter=None, provider=None, model=None):
         calls.append({"turns": turns, "system_prompt": system_prompt, "use_tools": use_tools,
-                      "tool_filter": tool_filter})
+                      "tool_filter": tool_filter, "provider": provider, "model": model})
         return "fake answer"
 
     from esyncbridge_agents import ai

@@ -33,7 +33,7 @@ show organizations looking for a way to connect these platforms. (Titles shown h
 | Source code available | Yes | No | No | No | No |
 | Pricing | $0 license; you pay only for your own hosting (can be $0) | "Enterprise plan with custom, sales-led pricing… No public price list and no free tier" | — | — | — |
 | Data path | Platform → **your server** → platform | Via vendor | Via vendor | Via vendor | Via vendor |
-| Message bodies at rest | Never stored (ids and statuses only) | — | — | — | — |
+| Message bodies at rest | Not stored (ids and statuses only; failed deliveries wait in an opt-out retry queue for up to 24 h) | — | — | — | — |
 | Sign-in to admin | API keys today; Google/Microsoft OIDC planned | "Google sign-in + MFA" | — | — | — |
 | Roles and activity logging | Audit log of admin and agent actions; roles planned | "Roles & activity logging" | — | — | — |
 | Compliance documents | None (you operate it; your controls apply) | "BAA available (HIPAA)" | — | — | — |

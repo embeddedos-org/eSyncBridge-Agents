@@ -1,6 +1,7 @@
 """All settings come from environment variables. Nothing secret is ever stored in the repo."""
+import json
 import os
-from typing import overload
+from typing import Any, overload
 
 
 @overload
@@ -21,6 +22,16 @@ def env_bool(name: str, default: bool = False) -> bool:
 
 def env_list(name: str) -> list[str]:
     return [v.strip() for v in (env(name) or "").split(",") if v.strip()]
+
+
+def env_json(name: str, default: Any = None) -> Any:
+    value = env(name)
+    if value is None:
+        return default
+    try:
+        return json.loads(value)
+    except json.JSONDecodeError:
+        return default
 
 
 def allow_write_tools() -> bool:

@@ -22,8 +22,9 @@ Safety:
   * Tool output is untrusted input to the model (prompt-injection risk). Results are size-capped.
   * Stdio servers run as subprocesses with the MCP SDK's minimal default environment plus the env vars you list
     in env_passthrough.
-  * A server that is down is retried at most every RETRY_SECONDS. Note: this service's own /mcp endpoint lists
-    tools once at startup, so tools of a server that came up later appear there after a restart.
+  * A server that is down is retried at most every RETRY_SECONDS (the gateway also re-checks in the background), and
+    tools that appear or disappear are added to / removed from this service's own /mcp endpoint live.
+  * Calls reuse one long-lived session per server (MCP_POOL=false switches to a fresh session per call).
 """
 from __future__ import annotations
 
@@ -170,8 +171,88 @@ async def _list_tools_async(cfg: ServerConfig) -> list[Any]:
 
 
 async def _call_tool_async(cfg: ServerConfig, tool: str, arguments: dict[str, Any]) -> Any:
+    """One-shot call on a fresh session (used when POOL is disabled)."""
     async with _session(cfg) as client:
         return await client.call_tool(tool, arguments)
+
+
+class SessionPool:
+    """Long-lived MCP sessions, one per server, on a single background event loop.
+
+    Each server gets a worker task that owns its session (MCP sessions must be opened and closed in the same task)
+    and serves calls from a queue. A failed call closes the session; the next call reopens it.
+    """
+
+    def __init__(self) -> None:
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._lock = threading.Lock()
+        self._queues: dict[ServerConfig, asyncio.Queue] = {}
+        self._workers: dict[ServerConfig, asyncio.Task] = {}
+        self.sessions_opened = 0  # for tests and status
+
+    def _ensure_loop(self) -> asyncio.AbstractEventLoop:
+        with self._lock:
+            if self._loop is None or self._loop.is_closed():
+                loop = asyncio.new_event_loop()
+                threading.Thread(target=loop.run_forever, name="mcp-pool", daemon=True).start()
+                self._loop = loop
+            return self._loop
+
+    def call(self, cfg: ServerConfig, tool: str, arguments: dict[str, Any]) -> Any:
+        loop = self._ensure_loop()
+        fut = asyncio.run_coroutine_threadsafe(self._submit(cfg, tool, arguments), loop)
+        try:
+            return fut.result(timeout=cfg.timeout + 5)
+        except concurrent.futures.TimeoutError:
+            fut.cancel()
+            raise
+
+    async def _submit(self, cfg: ServerConfig, tool: str, arguments: dict[str, Any]) -> Any:
+        queue = self._queues.get(cfg)
+        if queue is None or cfg not in self._workers or self._workers[cfg].done():
+            queue = self._queues[cfg] = asyncio.Queue()
+            self._workers[cfg] = asyncio.get_running_loop().create_task(self._worker(cfg, queue))
+        result: asyncio.Future = asyncio.get_running_loop().create_future()
+        await queue.put((tool, arguments, result))
+        return await asyncio.wait_for(result, cfg.timeout)
+
+    async def _worker(self, cfg: ServerConfig, queue: asyncio.Queue) -> None:
+        while True:
+            tool, arguments, result = await queue.get()
+            try:
+                async with _session(cfg) as client:
+                    self.sessions_opened += 1
+                    while True:
+                        if not result.done():
+                            try:
+                                value = await asyncio.wait_for(client.call_tool(tool, arguments), cfg.timeout)
+                                if not result.done():
+                                    result.set_result(value)
+                            except Exception as e:
+                                if not result.done():
+                                    result.set_exception(e)
+                                raise
+                        tool, arguments, result = await queue.get()
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # noqa: BLE001 - connection lost or call failed: reopen on the next call
+                if not result.done():
+                    result.set_exception(e)
+                log.warning("MCP session to %s reset: %s: %s", cfg.name, type(e).__name__, e)
+
+    def reset(self) -> None:
+        """Close every session (config changed, or tests)."""
+        loop = self._loop
+        if loop is None or loop.is_closed():
+            return
+        workers = list(self._workers.values())
+        self._workers.clear()
+        self._queues.clear()
+        for task in workers:
+            loop.call_soon_threadsafe(task.cancel)
+
+
+POOL = SessionPool()
 
 
 async def _with_timeout(coro, timeout: float):
@@ -227,7 +308,10 @@ def _make_func(cfg: ServerConfig, remote_name: str, name: str, schema: dict, des
     def call(**kwargs: Any) -> Any:
         args = {k: v for k, v in kwargs.items() if v is not None}
         try:
-            res = _run(_call_tool_async(cfg, remote_name, args), timeout=cfg.timeout + 10)
+            if config.env_bool("MCP_POOL", True):
+                res = POOL.call(cfg, remote_name, args)
+            else:
+                res = _run(_call_tool_async(cfg, remote_name, args), timeout=cfg.timeout + 10)
         except ConnectorError:
             raise
         except Exception as e:  # transport errors become connector errors
@@ -289,6 +373,7 @@ def reset() -> None:
     with _lock:
         _loaded_signature = None
         _retry_at.clear()
+    POOL.reset()
 
 
 def load(force: bool = False) -> None:
@@ -299,6 +384,8 @@ def load(force: bool = False) -> None:
     now = time.time()
     with _lock:
         if force or signature != _loaded_signature:
+            if _loaded_signature is not None:
+                POOL.reset()  # config changed: drop sessions to old server definitions
             _loaded_signature = signature
             _retry_at.clear()
             todo = servers

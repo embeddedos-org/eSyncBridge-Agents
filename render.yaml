@@ -7,6 +7,12 @@ envVarGroups:
         sync: false
       - key: GEMINI_MODEL
         value: gemini-2.5-flash
+      - key: AI_PROVIDER           # default provider: gemini | anthropic | openai | openai_compatible
+        value: gemini
+      - key: ANTHROPIC_API_KEY     # optional: Claude agents
+        sync: false
+      - key: OPENAI_API_KEY        # optional: ChatGPT agents
+        sync: false
       - key: ALLOW_WRITE_TOOLS
         value: "false"
       - key: ORG_NAME              # shown in the assistant's default system prompt
@@ -28,6 +34,12 @@ services:
     envVars:
       - fromGroup: esyncbridge-shared
       - key: AGENT_API_KEYS        # comma-separated keys for /v1/* and /mcp
+        generateValue: true
+      - key: AGENT_SCOPED_KEYS     # optional JSON: keys limited to certain agents/nodes
+        sync: false
+      - key: NODES_ENABLED         # your own machines running Claude Code / Codex / Gemini CLI (docs/NODES.md)
+        value: "false"
+      - key: NODE_AUTH_KEYS        # pre-auth key(s) nodes use to join
         generateValue: true
       - key: JIRA_BASE_URL         # optional connectors: leave blank to disable
         sync: false

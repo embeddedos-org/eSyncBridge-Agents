@@ -25,6 +25,8 @@ Formerly `eos-agents`; the old GitHub URL redirects here.
 - [Platform support matrix](#platform-support-matrix)
 - [How it compares](#how-it-compares)
 - [Agents and MCP servers](#agents-and-mcp-servers)
+- [AI providers: Gemini, Claude, ChatGPT, local models](#ai-providers-gemini-claude-chatgpt-local-models)
+- [Nodes: control coding agents on your machines from chat](#nodes-control-coding-agents-on-your-machines-from-chat)
 - [How it works](#how-it-works)
 - [Quick start](#quick-start)
 - [HTTP API](#http-api)
@@ -38,8 +40,8 @@ Formerly `eos-agents`; the old GitHub URL redirects here.
 
 | Part | Package | What it does |
 |---|---|---|
-| **SyncBridge** | `syncbridge/` | Two-way message sync between mapped channels. Signature-verified webhooks, dedup and loop prevention, thread mapping where the platform allows it, retries, delivery and audit logs. **Message bodies are never stored.** |
-| **Agents** | `esyncbridge_agents/` | **Multiple named agents** on one AI core, each with its own prompt and tool allow-list. Tools come from built-in connectors (Jira, Salesforce, GitHub) and from **external MCP servers**. Exposed as Slack and Google Chat bots, a REST gateway and an MCP server; answer `!ask` / `!<agent>` inside bridged channels. |
+| **SyncBridge** | `syncbridge/` | Two-way message sync between mapped channels. Signature-verified webhooks, dedup and loop prevention, thread mapping where the platform allows it, retries, delivery and audit logs. **Message bodies are not stored** (except a failed delivery waiting in the retry queue, deleted on delivery or after 24 h; this can be switched off). |
+| **Agents** | `esyncbridge_agents/` | **Multiple named agents**, each with its own prompt, tool allow-list and **AI provider** (Gemini, Claude, ChatGPT or a local OpenAI-compatible model). Tools come from built-in connectors (Jira, Salesforce, GitHub) and from **external MCP servers**. Exposed as Slack and Google Chat bots, a REST gateway and an MCP server; answer `!ask` / `!<agent>` inside bridged channels. **Nodes** let allowed users send prompts from chat to Claude Code, Codex CLI or Gemini CLI on your own machines. |
 | **Audit ingest** | `services/audit_ingest/` | Optional Google Workspace audit-log poller (Admin SDK Reports API to BigQuery). |
 
 Everything runs as **one container**. Every platform, connector and feature is **off until you configure it**.
@@ -78,7 +80,7 @@ Vendor products change often, so check each vendor's site before you decide.
 | License cost | **$0** | Enterprise, custom quote; no free tier ᵃ | — | — | — | $0, plus your time |
 | Platforms | Slack, Teams, Google Chat, Webex, Zoom (exp.), Outlook mail, Gmail | Slack, Teams, Google Chat, Zoom Team Chat, Webex ᵃ | Includes Google Chat ↔ Slack ᵇ | Slack ↔ Teams (inferred) ᶜ | Slack ↔ Google Chat ᵈ | Whatever you build |
 | Who holds your messages in transit | Your server only | Vendor | Vendor | Vendor | Vendor | You |
-| Message bodies stored | Never | — | — | — | — | Your choice |
+| Message bodies stored | Never (retry queue only, opt-out) | — | — | — | — | Your choice |
 | Multiple AI agents built in | ✅ | — | — | — | — | ❌ |
 | MCP server (expose tools) | ✅ | — | — | — | — | ❌ |
 | MCP client (use other MCP servers' tools) | ✅ | — | — | — | — | ❌ |
@@ -148,6 +150,67 @@ server marks them read-only or you set `"read_only": true`.
 | MCP | `ask_agent(question, agent="hr")` · `list_agents()` · every connector and MCP-server tool |
 | Slack / Google Chat bots | the default agent |
 
+Give apps and teams **scoped keys** (`AGENT_SCOPED_KEYS`) instead of full keys. A key tied to `["hr"]` sees only
+the HR agent and its tools, and cannot change its system prompt or use admin routes.
+
+## AI providers: Gemini, Claude, ChatGPT, local models
+
+Each agent picks its provider and model; `AI_PROVIDER` sets the default.
+
+```json
+[
+  {"name": "support", "provider": "claude",  "model": "claude-opus-5-5", "tools": ["zendesk__*"]},
+  {"name": "eng",     "provider": "chatgpt", "tools": ["github_*"]},
+  {"name": "triage",  "provider": "gemini"},
+  {"name": "private", "provider": "ollama",  "tools": []}
+]
+```
+
+| Provider | `provider` (aliases) | SDK | Settings |
+|---|---|---|---|
+| Google Gemini | `gemini` (`google`) | `google-genai` | `GEMINI_API_KEY`, `GEMINI_MODEL` |
+| Anthropic Claude | `anthropic` (`claude`) | official `anthropic` | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` (default `claude-opus-5-5`) |
+| OpenAI ChatGPT models | `openai` (`chatgpt`) | official `openai` | `OPENAI_API_KEY`, `OPENAI_MODEL` |
+| Any OpenAI-compatible server (Ollama, LM Studio, vLLM) | `openai_compatible` (`ollama`) | official `openai` | `OPENAI_COMPAT_BASE_URL`, `OPENAI_COMPAT_MODEL`; **$0** when self-hosted |
+
+All providers share the same tool loop: an agent's tool allow-list and the `MAX_TOOL_CALLS` budget apply whatever
+the model. For Claude, **server-side fallbacks are on by default**: if Claude's safety classifiers decline a request,
+the API re-runs it on Anthropic's recommended fallback model. Set `ANTHROPIC_FALLBACKS=false` to turn this off.
+
+Google Antigravity is an IDE with no documented headless API, so it is not a provider. Use the `gemini` provider
+(API) or the Gemini CLI on a node.
+
+## Nodes: control coding agents on your machines from chat
+
+A **node** is a machine you own (a laptop, build box or VM) that runs `esyncbridge-node`. The gateway and allowed
+chat users can send it prompts for **Claude Code** (`claude -p`), **Codex CLI** (`codex exec`), **Gemini CLI**
+(`gemini -p`) or your own command. Control works like Tailscale:
+
+| Tailscale idea | Here |
+|---|---|
+| Pre-auth keys | A node joins with a key from `NODE_AUTH_KEYS` and gets its own token (stored hashed) |
+| Device approval | New nodes wait for an admin (`POST /v1/nodes/{name}/approve`), unless `NODE_AUTO_APPROVE=true` |
+| Admin console | `GET /v1/nodes` (online / last seen / queued), approve, revoke (cancels open tasks), delete |
+| ACLs | Chat: `NODE_ACL` per node (channels or users). API: scoped keys list their `"nodes"` |
+| No inbound ports | Nodes long-poll the gateway over HTTPS, so they work behind NAT without a VPN |
+
+```text
+Slack #eng:  !node build-box claude why does the nightly build fail? check the last CI log
+Bot:         Queued on build-box (claude), task 3f2a9c1e. I'll post the result here.
+Bot:         Task 3f2a9c1e on build-box (claude) done:
+             The nightly job fails because ...
+```
+
+On the node:
+
+```bash
+pip install "git+https://github.com/embeddedos-org/eSyncBridge-Agents"
+NODE_GATEWAY_URL=https://agents.example.com NODE_PREAUTH_KEY=<key> NODE_RUNNERS=claude,codex esyncbridge-node
+```
+
+Prompts are passed as one argument with no shell. Runners never see the node's credentials, and the built-in
+runners add no permission-bypass flags. Setup, the API, and running it over Tailscale: **[docs/NODES.md](docs/NODES.md)**.
+
 ## How it works
 
 ```
@@ -158,7 +221,7 @@ server marks them read-only or you set `"read_only": true`.
  Zoom Team Chat ──┤   (signed)     │   bridges · message-id links · delivery + audit log  │    mapped channels
  Webex ───────────┤                │        │ "!ask ..." in allow-listed channels          │
  Outlook · Gmail ─┘                │        ▼                                             │
-                                   │ AI core  ai.ask() ─► Gemini + tools registry         │
+                                   │ AI core  ai.ask() ─► Gemini/Claude/OpenAI + tools    │
  Slack bot / Google Chat bot ────► │   connectors: Jira · Salesforce · GitHub · …         │
  Apps & scripts ─────────────────► │ /v1/chat, /v1/tools   (API gateway)                  │
  Claude, IDEs, other agents ─────► │ /mcp                  (MCP server)                   │
@@ -171,7 +234,7 @@ One message, end to end:
 2. SyncBridge acknowledges immediately, then continues in the background.
 3. The event is **normalized** into one `CanonicalMessage` format (fetched from the platform API when the webhook only carries an id).
 4. **Dedup / loop guard:** an id already seen (a platform retry, or an echo of a copy SyncBridge posted) is dropped.
-5. **Route** to every other endpoint of each enabled bridge, **map the thread**, **escape** mentions, **send** (3 attempts with backoff).
+5. **Route** to every other endpoint of each enabled bridge, **map the thread**, **escape** mentions, **send** (3 attempts with backoff; still failing → the **retry queue** tries again later, for up to 24 h).
 6. **Link** the new copy's id to the original and **log** the delivery: metadata only, never the text.
 
 Design, flows and the zero-cost hosting plan: **[docs/DESIGN.md](docs/DESIGN.md)**.
@@ -219,15 +282,18 @@ To let agents answer inside bridged channels, set `AGENTS_ENABLED=true` and list
 | Method | Path | Auth | What it does |
 |---|---|---|---|
 | GET | `/healthz`, `/sync/healthz` | public | Health checks (gateway, SyncBridge) |
-| GET | `/v1/connectors`, `/v1/tools` | `AGENT_API_KEYS` | Agent connectors and tools |
-| POST | `/v1/tools/{name}` | `AGENT_API_KEYS` | Call one tool |
-| POST | `/v1/chat` | `AGENT_API_KEYS` | Ask an agent (`"agent"` field; default `default`) |
-| GET | `/v1/agents`, `/v1/mcp-servers` | `AGENT_API_KEYS` | Configured agents; external MCP servers and their tools |
+| GET | `/v1/connectors`, `/v1/mcp-servers` | `AGENT_API_KEYS` | Agent connectors; external MCP servers and their tools |
+| GET | `/v1/tools`, `/v1/agents` | full or scoped key | Tools and agents (a scoped key sees only its own) |
+| POST | `/v1/tools/{name}` | full or scoped key | Call one tool |
+| POST | `/v1/chat` | full or scoped key | Ask an agent (`"agent"` field; default `default`) |
+| GET / POST | `/v1/nodes`, `/v1/nodes/{name}/tasks`, `/v1/nodes/tasks/{id}` | full or scoped key | List nodes, send a prompt to a node, read the result |
+| POST / DELETE | `/v1/nodes/{name}/approve`, `/revoke`, `/v1/nodes/{name}` | `AGENT_API_KEYS` | Node admin |
+| POST / GET | `/v1/node/register`, `/v1/node/poll`, `/v1/node/tasks/{id}/result` | pre-auth key / node token | Used by `esyncbridge-node` |
 | ANY | `/mcp` | `AGENT_API_KEYS` | MCP server (Streamable HTTP) |
 | POST | `/webhooks/google-chat`, `/webhooks/jira`, `/webhooks/salesforce` | platform-signed / shared secret | Agent bots and automations |
 | POST | `/sync/webhooks/{slack,teams,google_chat,zoom,webex,outlook,gmail}` | platform signature / token | SyncBridge inbound events |
 | GET/POST/PATCH/DELETE | `/sync/v1/bridges[/{id}]` | `SYNCBRIDGE_API_KEYS` | Manage channel mappings |
-| GET | `/sync/v1/connectors`, `/sync/v1/activity`, `/sync/v1/audit` | `SYNCBRIDGE_API_KEYS` | Status, delivery log (metadata only), audit log |
+| GET | `/sync/v1/connectors`, `/sync/v1/activity`, `/sync/v1/audit`, `/sync/v1/retry-queue` | `SYNCBRIDGE_API_KEYS` | Status, delivery log (metadata only), audit log, queued retries |
 
 ## MCP
 
@@ -255,7 +321,7 @@ discovered on your external MCP servers (`<server>__<tool>`). `ask_eos_agent` re
 
 - Secrets only in environment variables (`.env` is gitignored). Every connector and feature is off until configured.
 - Every webhook is verified; Google tokens must come from the **exact** expected signer, not just any `*.gserviceaccount.com` account.
-- Message bodies are never written to disk; logs hold ids and statuses and are purged after `SYNCBRIDGE_RETENTION_DAYS`.
+- Message bodies are not written to disk, except a failed delivery waiting in the retry queue (deleted on delivery or after `SYNCBRIDGE_RETRY_HOURS`; `SYNCBRIDGE_RETRY_QUEUE=false` disables it). Logs hold ids and statuses and are purged after `SYNCBRIDGE_RETENTION_DAYS`.
 - Bridged text is escaped so it cannot trigger `@channel` / `@all` on the destination.
 - Outlook and Gmail bridge sender + subject only unless you opt in to previews; chat → email only reaches
   allow-listed recipients, and SyncBridge's own emails are tagged so they are never re-bridged.
@@ -278,7 +344,9 @@ GitHub's "Report a vulnerability".
 | Admin dashboard with Google / Microsoft sign-in (OIDC) and group-based roles | planned |
 | Directory sync and cross-platform identity mapping | planned |
 | Edits, deletions, reactions and attachments | planned |
-| Human approval step for write actions; local-model backend | planned |
+| Human approval step for write actions | planned |
+| Local-model backend (any OpenAI-compatible server) | done |
+| Nodes: chat-controlled Claude Code / Codex / Gemini CLI on your machines | done |
 
 Details: [docs/DESIGN.md](docs/DESIGN.md#6-roadmap). Contributions are welcome.
 

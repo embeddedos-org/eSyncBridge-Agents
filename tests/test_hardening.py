@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from esyncbridge_agents import agents, ai, mcp_client, tools
 from esyncbridge_agents.connectors import jira
 from esyncbridge_agents.connectors.http import ConnectorError
+from esyncbridge_agents.providers import gemini as gemini_provider
 from syncbridge.app import MAX_WEBHOOK_BYTES, create_app
 from syncbridge.connectors import email_common
 from syncbridge.connectors.base import DeliveryError, safe_equals
@@ -211,7 +212,7 @@ def test_parallel_calls_beyond_budget_are_refused(monkeypatch):
         many = types.GenerateContentResponse(candidates=[types.Candidate(content=types.Content(role="model", parts=[
             types.Part(function_call=types.FunctionCall(name="count_tool", args={}, id=f"c{i}")) for i in range(6)]))])
         fake = FakeGemini([many, text("ok")])
-        monkeypatch.setattr(ai, "_gemini", lambda: fake)
+        monkeypatch.setattr(gemini_provider, "client", lambda: fake)
         monkeypatch.setenv("MAX_TOOL_CALLS", "2")
         ai.ask([("user", "go")])
         assert len(ran) == 2

@@ -13,7 +13,7 @@ public issue.
 | Replay / platform retries | Message ids are claimed once (`message_links` primary key); repeats are dropped. |
 | Infinite loops between platforms | Bot/app-authored messages are skipped and every delivered copy is linked to its origin. |
 | Mention spoofing across platforms | Bridged text is escaped per platform (Slack `<!channel>`, Google Chat `<users/all>`); Webex receives plain text. |
-| Data at rest | No message bodies are stored. Only ids, platforms, statuses and timestamps, purged after `SYNCBRIDGE_RETENTION_DAYS` (default 30). |
+| Data at rest | Synced messages: only ids, platforms, statuses and timestamps, purged after `SYNCBRIDGE_RETENTION_DAYS` (default 30). One exception: a delivery that keeps failing waits in the retry queue with its text until it is delivered or expires (`SYNCBRIDGE_RETRY_HOURS`, default 24); `SYNCBRIDGE_RETRY_QUEUE=false` turns that off. Node tasks keep their prompt and output until `NODE_TASK_RETENTION_HOURS` (default 24) after they finish. |
 | Over-broad mail access | Outlook and Gmail bridge sender + subject only by default (Gmail uses the `gmail.metadata` scope unless previews are enabled); restrict Graph `Mail.Read`/`Mail.Send` with an Exchange application access policy. |
 | Chat content leaking by email | Chat → email only to an explicit per-mailbox recipient allow-list (`OUTLOOK_OUTBOUND_RECIPIENTS`, `GMAIL_OUTBOUND_RECIPIENTS`); no entry means no mail. |
 | Email loops (Outlook ↔ Gmail ↔ chat) | Every email SyncBridge sends carries `X-SyncBridge: 1`; inbound mail with that header is ignored. Gmail pushes are Google-signed and must come from the exact configured service account. |
@@ -21,6 +21,8 @@ public issue.
 | Prompt injection via chat | Agents are off by default and allow-listed per channel; chat text is wrapped as untrusted data; tool use is off unless `AGENT_USE_TOOLS=true`; write tools need `ALLOW_WRITE_TOOLS=true`; only the question is sent, never history. This reduces risk but cannot eliminate it. |
 | Agent overreach | Each agent only receives the tools its allow-list matches; a call to any other tool is refused and reported back to the model, never executed. A per-call tool budget (`MAX_TOOL_CALLS`) limits loops. |
 | Untrusted external MCP servers | https only (http only for localhost); header secrets come from env vars, never config text; optional per-server tool allow-list; tools default to *write* (hidden until `ALLOW_WRITE_TOOLS=true`) unless marked read-only; results capped at 20,000 characters; one failing server never blocks the others. Tool output is still untrusted input to the model, so only connect servers you trust. Stdio servers run as subprocesses with only the env vars you pass through. |
+| Over-broad API keys | `AGENT_SCOPED_KEYS` ties a key to named agents and nodes: it sees and calls only those agents' tools and cannot use admin routes, `/mcp` or a custom system prompt. Hidden agents, tools and nodes return 404, the same as missing ones. |
+| Remote code execution through nodes | Nodes are off by default. Joining needs a pre-auth key and (by default) admin approval; tokens are stored hashed; admins can revoke at once, which also cancels open tasks. Each prompt is one argv element of a fixed command with no shell, and prompts starting with `-` are refused, so a prompt cannot add command-line options. Only runners the node owner enabled can run. Runners do not receive `NODE_*` variables, but they run as the node's OS user, so keep the node's token file out of the runner's reach (see docs/NODES.md). Timeouts kill the runner's whole process group. The built-in runners pass no permission-bypass flags, so each CLI keeps its own approval rules. Chat access is deny-by-default (`NODE_ACL`). A node still runs a coding agent on your machine: give it a dedicated user, workdir and credentials. |
 | Secret leakage | Secrets only via environment variables; `.env` is gitignored; run `gitleaks git . --redact` before releases. |
 
 ## Operator checklist
@@ -33,15 +35,15 @@ public issue.
 
 ## Known limitations
 
-These were found in review and are documented rather than fixed yet:
-
-- **API keys are not scoped to agents.** Any `AGENT_API_KEYS` holder can call every *available* tool directly
-  through `/v1/tools/{name}` or `/mcp`; agent allow-lists only constrain what an agent's model may call.
-  `ALLOW_WRITE_TOOLS` still applies on every path. Give keys only to trusted callers.
-- **No durable retry queue.** Webhooks are acknowledged before delivery. If every delivery attempt for a message
-  fails (after retries), that message is logged as failed and not retried later.
-- **Each external MCP tool call opens a new session** (and, for stdio servers, a new subprocess). This is correct
-  but slow for chatty servers; prefer HTTP servers for frequent calls.
-- **This service's `/mcp` lists tools at startup.** Tools from an MCP server that became reachable later appear
-  there after a restart (agents and `/v1/tools` pick them up sooner, via retry).
+- **Full keys reach every tool.** `AGENT_API_KEYS` holders can call any *available* tool through `/v1/tools/{name}`
+  or `/mcp`. Hand out `AGENT_SCOPED_KEYS` instead to callers that should only reach certain agents.
+  `/mcp` accepts full keys only, because one MCP endpoint cannot filter tools per caller.
+- **The retry queue is in-process SQLite.** It survives restarts only if the database is on a persistent disk.
+  A queued delivery is retried until `SYNCBRIDGE_RETRY_HOURS`. An error with an unclear outcome (the platform may
+  have posted the message) is never retried, so a message is not duplicated.
+- **Node results reach chat only from the gateway process that queued the task.** If the gateway restarts while a
+  task is running, the result is still stored and readable through `GET /v1/nodes/tasks/{id}`, but the chat
+  follow-up is lost.
 - **Zoom connector is experimental**; its message-field mapping has not been validated against live events.
+- **Live traffic coverage.** The test suite mocks platforms and AI providers. `scripts/live_smoke.py` checks real
+  providers, a deployed gateway and MCP servers when you give it credentials.

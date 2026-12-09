@@ -27,7 +27,7 @@ import logging
 import re
 from dataclasses import dataclass
 
-from . import ai, config
+from . import ai, config, providers
 
 log = logging.getLogger(__name__)
 
@@ -42,6 +42,8 @@ class Agent:
     system_prompt: str | None  # None = service-wide default prompt
     tools: tuple[str, ...] | None  # None = all available tools; () = no tools
     channels: tuple[str, ...] | None = None  # None = any allow-listed channel
+    provider: str | None = None  # gemini | anthropic | openai | openai_compatible (None = AI_PROVIDER)
+    model: str | None = None  # None = the provider's default model
 
     def allows_tool(self, tool_name: str) -> bool:
         """Glob match. A pattern without "__" never matches an MCP tool ("<server>__<tool>"), so "jira_*" cannot
@@ -55,8 +57,15 @@ class Agent:
 
     def to_dict(self) -> dict:
         return {"name": self.name, "description": self.description,
+                "provider": providers.resolve_name(self.provider), "model": self.resolved_model(),
                 "tools": list(self.tools) if self.tools is not None else "*",
                 "channels": list(self.channels) if self.channels is not None else "*"}
+
+    def resolved_model(self) -> str | None:
+        try:
+            return self.model or providers.get(self.provider).default_model()
+        except (KeyError, RuntimeError):
+            return self.model
 
 
 def _raw_config() -> list:
@@ -81,14 +90,18 @@ def all_agents() -> dict[str, Agent]:
             if not NAME_RE.match(name):
                 raise ValueError("name must match [a-z][a-z0-9_-]{0,31}")
             tools_cfg, channels = entry.get("tools"), entry.get("channels")
+            if entry.get("provider"):
+                providers.get(str(entry["provider"]))  # unknown provider -> KeyError -> entry skipped
             agents[name] = Agent(
                 name=name,
                 description=str(entry.get("description", ""))[:300],
                 system_prompt=entry.get("system_prompt") or None,
                 tools=tuple(str(t) for t in tools_cfg) if tools_cfg is not None else None,
                 channels=tuple(str(c) for c in channels) if channels is not None else None,
+                provider=str(entry["provider"]) if entry.get("provider") else None,
+                model=str(entry["model"]) if entry.get("model") else None,
             )
-        except (AttributeError, ValueError, TypeError) as e:
+        except (AttributeError, ValueError, TypeError, KeyError) as e:
             log.error("AGENTS_JSON entry %d skipped: %s", i, e)
     return agents
 
@@ -104,4 +117,5 @@ def ask(name: str | None, turns: list[tuple[str, str]], use_tools: bool = True,
     if agent is None:
         raise KeyError(f"Unknown agent '{name}'")
     return ai.ask(turns, system_prompt=system_prompt or agent.system_prompt,
-                  use_tools=use_tools and agent.tools != (), tool_filter=agent.allows_tool)
+                  use_tools=use_tools and agent.tools != (), tool_filter=agent.allows_tool,
+                  provider=agent.provider, model=agent.model)

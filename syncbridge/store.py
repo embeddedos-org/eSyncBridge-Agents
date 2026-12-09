@@ -1,9 +1,12 @@
-"""SQLite store: bridges (channel mappings), message-id links, delivery log and audit log.
+"""SQLite store: bridges (channel mappings), message-id links, delivery log, audit log and retry queue.
 
-Privacy rule: message bodies are never written to disk. Only IDs, platforms, statuses and timestamps.
+Privacy rule: message bodies are not written to disk, with one exception: a delivery that failed with a retryable
+error waits in `retry_queue` (with its text) until it is delivered or expires after SYNCBRIDGE_RETRY_HOURS; then the
+row is deleted. Set SYNCBRIDGE_RETRY_QUEUE=false to never store bodies.
 """
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 import time
@@ -52,6 +55,18 @@ CREATE TABLE IF NOT EXISTS deliveries (
     attempts INTEGER NOT NULL,
     error TEXT,
     created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS retry_queue (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id TEXT NOT NULL,
+    source_platform TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    channel_id TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at REAL NOT NULL,
+    expires_at REAL NOT NULL,
+    last_error TEXT
 );
 CREATE TABLE IF NOT EXISTS audit (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -225,6 +240,39 @@ class Store:
         with self._lock:
             rows = self._db.execute("SELECT * FROM deliveries ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
         return [dict(r) for r in rows]
+
+    # ---- retry queue ---------------------------------------------------------------------------------------------
+
+    def enqueue_retry(self, group_id: str, source: Platform, dest: ChannelRef, payload: dict, error: str,
+                      delay: float, ttl: float) -> None:
+        now = time.time()
+        with self._lock:
+            self._db.execute(
+                "INSERT INTO retry_queue (group_id, source_platform, platform, channel_id, payload, attempts,"
+                " next_attempt_at, expires_at, last_error) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)",
+                (group_id, str(source), str(dest.platform), dest.channel_id, json.dumps(payload), now + delay,
+                 now + ttl, error[:500]),
+            )
+
+    def due_retries(self, now: float | None = None, limit: int = 50) -> list[dict]:
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT * FROM retry_queue WHERE next_attempt_at <= ? ORDER BY next_attempt_at LIMIT ?",
+                (now or time.time(), limit)).fetchall()
+        return [{**dict(r), "payload": json.loads(r["payload"])} for r in rows]
+
+    def reschedule_retry(self, retry_id: int, attempts: int, next_attempt_at: float, error: str) -> None:
+        with self._lock:
+            self._db.execute("UPDATE retry_queue SET attempts = ?, next_attempt_at = ?, last_error = ? WHERE id = ?",
+                             (attempts, next_attempt_at, error[:500], retry_id))
+
+    def delete_retry(self, retry_id: int) -> None:
+        with self._lock:
+            self._db.execute("DELETE FROM retry_queue WHERE id = ?", (retry_id,))
+
+    def retry_count(self) -> int:
+        with self._lock:
+            return int(self._db.execute("SELECT COUNT(*) FROM retry_queue").fetchone()[0])
 
     def audit(self, actor: str, action: str, detail: str | None = None) -> None:
         with self._lock:

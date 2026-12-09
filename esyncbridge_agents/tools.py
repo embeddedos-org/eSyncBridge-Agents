@@ -10,7 +10,10 @@ Type hints and the docstring become the tool's schema and description, so keep b
 from __future__ import annotations
 
 import inspect
+import logging
 import threading
+import types
+import typing
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -26,6 +29,24 @@ class Tool:
     writes: bool
     description: str
     schema: dict[str, Any] | None = None  # JSON schema for tools from external MCP servers
+
+    def json_schema(self) -> dict[str, Any]:
+        """JSON schema of the tool's arguments (used by the Claude and OpenAI providers)."""
+        if self.schema is not None:
+            return self.schema
+        try:
+            hints = typing.get_type_hints(self.func)
+        except Exception:  # noqa: BLE001 - unresolvable annotations fall back to strings
+            hints = {}
+        props: dict[str, Any] = {}
+        required: list[str] = []
+        for p in inspect.signature(self.func).parameters.values():
+            if p.kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD):
+                continue
+            props[p.name] = _json_type(hints.get(p.name, str))
+            if p.default is inspect.Parameter.empty:
+                required.append(p.name)
+        return {"type": "object", "properties": props, "required": required}
 
     def parameters(self) -> dict[str, dict[str, Any]]:
         if self.schema is not None:
@@ -43,6 +64,22 @@ class Tool:
         return params
 
 
+_SIMPLE = {str: "string", int: "integer", float: "number", bool: "boolean", dict: "object"}
+
+
+def _json_type(annotation: Any) -> dict[str, Any]:
+    origin = typing.get_origin(annotation)
+    if origin in (typing.Union, types.UnionType):
+        args = [a for a in typing.get_args(annotation) if a is not type(None)]
+        return _json_type(args[0]) if args else {"type": "string"}
+    if origin in (list, tuple, set) or annotation in (list, tuple, set):
+        items = typing.get_args(annotation)
+        return {"type": "array", "items": _json_type(items[0]) if items else {"type": "string"}}
+    if origin is dict:
+        return {"type": "object"}
+    return {"type": _SIMPLE.get(annotation, "string")}
+
+
 @dataclass(frozen=True)
 class Connector:
     name: str
@@ -56,6 +93,29 @@ class Connector:
 _TOOLS: dict[str, Tool] = {}
 _CONNECTORS: dict[str, Connector] = {}
 _LOCK = threading.RLock()  # MCP re-discovery can change the registry while requests read it
+_LISTENERS: list[Callable[[str, Tool], None]] = []  # ("added" | "removed", tool), e.g. the live /mcp export
+
+
+def add_listener(fn: Callable[[str, Tool], None]) -> None:
+    with _LOCK:
+        _LISTENERS.append(fn)
+
+
+def remove_listener(fn: Callable[[str, Tool], None]) -> None:
+    with _LOCK:
+        if fn in _LISTENERS:
+            _LISTENERS.remove(fn)
+
+
+def _notify(event: str, changed: list[Tool]) -> None:
+    with _LOCK:
+        listeners = list(_LISTENERS)
+    for t in changed:
+        for fn in listeners:
+            try:
+                fn(event, t)
+            except Exception:
+                logging.getLogger(__name__).exception("Tool listener failed")
 
 
 def register_connector(name: str, description: str, required_env: tuple[str, ...]) -> Connector:
@@ -86,14 +146,17 @@ def register_tool(t: Tool) -> None:
         if t.name in _TOOLS:
             raise ValueError(f"Duplicate tool name: {t.name}")
         _TOOLS[t.name] = t
+    _notify("added", [t])
 
 
 def unregister_connector(name: str) -> None:
     """Remove a connector and all its tools (used when re-discovering an external MCP server)."""
     with _LOCK:
         _CONNECTORS.pop(name, None)
-        for tool_name in [n for n, t in _TOOLS.items() if t.connector == name]:
-            del _TOOLS[tool_name]
+        removed = [t for t in _TOOLS.values() if t.connector == name]
+        for t in removed:
+            del _TOOLS[t.name]
+    _notify("removed", removed)
 
 
 def connectors() -> list[Connector]:

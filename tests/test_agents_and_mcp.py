@@ -8,6 +8,7 @@ from mcp.types import ToolAnnotations
 
 from esyncbridge_agents import agents, ai, mcp_client, tools
 from esyncbridge_agents.connectors.http import ConnectorError
+from esyncbridge_agents.providers import gemini as gemini_provider
 
 # ---- helpers ------------------------------------------------------------------------------------------------------
 
@@ -64,7 +65,7 @@ def declared(req) -> set[str]:
 
 def test_tool_loop_runs_tool_and_returns_final_text(monkeypatch, test_tools):
     fake = FakeGemini([fn_call("echo_tool", text="hi"), text("done")])
-    monkeypatch.setattr(ai, "_gemini", lambda: fake)
+    monkeypatch.setattr(gemini_provider, "client", lambda: fake)
     assert ai.ask([("user", "say hi")]) == "done"
     assert test_tools == [("echo_tool", "hi")]
     last_turn = fake.requests[1]["contents"][-1]
@@ -73,7 +74,7 @@ def test_tool_loop_runs_tool_and_returns_final_text(monkeypatch, test_tools):
 
 def test_tool_filter_limits_declarations_and_blocks_calls(monkeypatch, test_tools):
     fake = FakeGemini([fn_call("other_tool", n=1), text("ok")])
-    monkeypatch.setattr(ai, "_gemini", lambda: fake)
+    monkeypatch.setattr(gemini_provider, "client", lambda: fake)
     ai.ask([("user", "x")], tool_filter=lambda name: name == "echo_tool")
     assert "echo_tool" in declared(fake.requests[0]) and "other_tool" not in declared(fake.requests[0])
     assert test_tools == []  # the model asked for a tool this agent may not use: refused, not executed
@@ -85,7 +86,7 @@ def test_tool_budget_forces_a_final_answer(monkeypatch, test_tools):
     monkeypatch.setenv("MAX_TOOL_CALLS", "2")
     fake = FakeGemini([fn_call("echo_tool", text="1"), fn_call("echo_tool", text="2"),
                        fn_call("echo_tool", text="3"), text("final")])
-    monkeypatch.setattr(ai, "_gemini", lambda: fake)
+    monkeypatch.setattr(gemini_provider, "client", lambda: fake)
     assert ai.ask([("user", "loop")]) == "final"
     assert len(test_tools) == 2 and fake.requests[-1]["config"].tools is None
 
@@ -96,7 +97,7 @@ def test_tool_errors_are_reported_to_the_model(monkeypatch, test_tools):
 
     tools.register_tool(tools.Tool("boom_tool", boom, "testconn", False, "fails"))
     fake = FakeGemini([fn_call("boom_tool"), text("sorry")])
-    monkeypatch.setattr(ai, "_gemini", lambda: fake)
+    monkeypatch.setattr(gemini_provider, "client", lambda: fake)
     assert ai.ask([("user", "x")]) == "sorry"
     assert "kaput" in fake.requests[1]["contents"][-1].parts[0].function_response.response["error"]
 

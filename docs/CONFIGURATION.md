@@ -8,15 +8,25 @@ Copy [`.env.example`](../.env.example) to start.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `AGENT_API_KEYS` | — | Comma-separated keys for `/v1/*` and `/mcp`. Legacy name `EOS_API_KEYS` is still read. |
-| `GEMINI_API_KEY` | — | Gemini API key for the AI core. |
-| `GEMINI_MODEL` | `gemini-2.5-flash` | Model name. |
+| `AGENT_API_KEYS` | — | Comma-separated full-access keys for `/v1/*` and `/mcp`. Legacy name `EOS_API_KEYS` is still read. |
+| `AGENT_SCOPED_KEYS` | — | JSON `{"<key>": {"agents": ["hr"], "nodes": ["build-box"]}}`. A scoped key can chat only with those agents, list/call only the tools they may use, and use only those nodes. No admin routes, no `/mcp`, no system-prompt override. |
+| `AI_PROVIDER` | `gemini` | Default provider for agents without `"provider"`: `gemini`, `anthropic` (alias `claude`), `openai` (alias `chatgpt`), `openai_compatible` (alias `ollama`). |
+| `GEMINI_API_KEY` | — | Gemini API key. |
+| `GEMINI_MODEL` | `gemini-2.5-flash` | Gemini model. |
+| `ANTHROPIC_API_KEY` | — | Claude, via the official `anthropic` SDK. |
+| `ANTHROPIC_MODEL` | `claude-opus-5-5` | Claude model. |
+| `ANTHROPIC_EFFORT` | — (model default) | Optional `low` / `medium` / `high` / `xhigh` / `max`. |
+| `ANTHROPIC_FALLBACKS` | `true` | Server-side fallbacks: if Claude's safety classifiers decline a request, the API re-runs it on Anthropic's recommended fallback model. `false` turns this off. |
+| `OPENAI_API_KEY`, `OPENAI_MODEL` (default `gpt-5`), `OPENAI_BASE_URL` | — | ChatGPT models, via the official `openai` SDK. Set `OPENAI_MODEL` to a model your account has. |
+| `OPENAI_COMPAT_BASE_URL`, `OPENAI_COMPAT_MODEL`, `OPENAI_COMPAT_API_KEY` | — | Any OpenAI-compatible server, e.g. Ollama at `http://localhost:11434/v1` ($0, self-hosted). The model must support tool calling if the agent uses tools. |
 | `ORG_NAME`, `AGENT_NAME` | `your organization`, `eSyncBridge Agent` | Used in the default system prompt. |
 | `SYSTEM_PROMPT` | built from the two above | Overrides the default agent's prompt. |
 | `ALLOW_WRITE_TOOLS` | `false` | Enables tools that change data (create issue, add comment, MCP write tools). |
 | `MAX_TOOL_CALLS` | `5` | Tool calls allowed per answer; extra calls are refused. |
 | `AGENTS_JSON` / `AGENTS_FILE` | — | Named agents: JSON list (or path to a JSON file). See README "Agents and MCP servers". |
 | `MCP_SERVERS` / `MCP_SERVERS_FILE` | — | External MCP servers: JSON list (or path). Header values come from the env vars named in `headers_env`. |
+| `MCP_POOL` | `true` | Reuse one long-lived session per external MCP server. `false` = a fresh session per call. |
+| `MCP_REFRESH_SECONDS` | `300` (minimum 30) | How often the gateway re-checks external MCP servers. New tools appear in agents, `/v1/tools` and this service's own `/mcp` without a restart. |
 | `MCP_ALLOWED_HOSTS` | Render hostname, else off | Host header allow-list for `/mcp` (DNS-rebinding protection). Set it when using a custom domain. |
 | `LOG_LEVEL` | `INFO` | Python log level. |
 
@@ -41,6 +51,8 @@ Webhook callers send the shared secret in `X-Webhook-Secret` (legacy `X-EoS-Webh
 | `SYNCBRIDGE_DB_PATH` | `syncbridge.db` (`/data/syncbridge.db` in Docker) | SQLite file. |
 | `SYNCBRIDGE_BRIDGES_JSON` | — | Bridges as config, created at startup if missing. |
 | `SYNCBRIDGE_RETENTION_DAYS` | `30` (minimum 1) | Age at which ids, delivery log and audit rows are purged (hourly). |
+| `SYNCBRIDGE_RETRY_QUEUE` | `true` | Keep deliveries that still fail after the immediate retries, and retry them with exponential backoff (1 min doubling, up to 1 h). The queued copy holds the message text until it is delivered or expires. `false` = never store text. |
+| `SYNCBRIDGE_RETRY_HOURS` | `24` | How long a queued delivery is retried before it expires. |
 | `SYNCBRIDGE_MAX_TEXT_CHARS` | `4000` | Max characters per bridged message. |
 | `SYNCBRIDGE_EMAIL_TAG` | `1` | Value of the `X-SyncBridge` loop-guard header. Set a private random string so outsiders can't suppress their own mail. |
 | `EMAIL_SUBJECT_PREFIX` | `[SyncBridge]` | Subject prefix for chat → email. |
@@ -68,3 +80,35 @@ Platform connectors (details and app setup in [SYNCBRIDGE.md](SYNCBRIDGE.md)):
 | `AGENT_BACKEND` | `local` | `local` = in-process AI core; `remote` = another gateway's `/v1/chat`. |
 | `AGENT_REMOTE_URL`, `AGENT_REMOTE_API_KEY` | — | Remote backend (https only; http only for localhost). Legacy `EOS_AGENT_URL` / `EOS_AGENT_API_KEY` still read. |
 | `AGENT_NAMES` | — | Remote backend only: comma-separated agent names that exist on the remote gateway. |
+
+## Nodes (your machines running Claude Code, Codex CLI or Gemini CLI)
+
+Full guide: [NODES.md](NODES.md).
+
+Gateway side:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `NODES_ENABLED` | `false` | Mount the node routes and the `!node` chat command. |
+| `NODE_AUTH_KEYS` | — | Comma-separated pre-auth keys that nodes use to join. |
+| `NODE_AUTO_APPROVE` | `false` | Approve new nodes without an admin. |
+| `NODES_DB_PATH` | `nodes.db` (`/data/nodes.db` in Docker) | SQLite file for nodes and tasks. |
+| `NODE_ACL` | — (nobody) | Chat access: JSON `{"<node>": ["slack:C0ENG", "slack:user:U123"]}`. Only applies in `AGENT_ALLOWED_CHANNELS`. |
+| `NODE_TASK_TTL` | `600` | Seconds a task waits for its node before it expires. |
+| `NODE_RUNNING_TIMEOUT` | `3600` | Seconds a node has to report a result. |
+| `NODE_MAX_QUEUED` | `20` | Queued tasks allowed per node. |
+| `NODE_TASK_RETENTION_HOURS` | `24` | Finished tasks (prompt and output) are deleted after this. |
+
+Node side (`esyncbridge-node`):
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `NODE_GATEWAY_URL` | — | Gateway URL (https; http only for localhost). |
+| `NODE_PREAUTH_KEY` | — | One of the gateway's `NODE_AUTH_KEYS`; needed only to join. Never passed to runners. |
+| `NODE_NAME` | hostname | Node name, `[a-z0-9-]`. |
+| `NODE_RUNNERS` | — (nothing runs) | Runners to enable: `claude`, `codex`, `gemini`, or custom names. |
+| `NODE_RUNNERS_JSON` | — | Custom runners `{"name": ["/path/cmd", "{prompt}"]}`. |
+| `NODE_WORKDIR` | current directory | Working directory for runs. |
+| `NODE_TASK_TIMEOUT` | `900` | Seconds per run. |
+| `NODE_OUTPUT_LIMIT` | `20000` | Characters of output sent back. |
+| `NODE_STATE_FILE` | `~/.config/esyncbridge-node/<name>.json` | Node token (mode 600). |

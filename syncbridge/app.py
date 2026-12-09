@@ -16,8 +16,10 @@ Standalone:  uvicorn syncbridge.app:app --reload
 """
 from __future__ import annotations
 
+import contextlib
 import logging
 import sqlite3
+import threading
 from typing import Literal
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response
@@ -85,7 +87,25 @@ def create_app(store: Store | None = None, connectors: dict[Platform, Connector]
             log.error("SYNCBRIDGE_BRIDGES_JSON is invalid, no bridges seeded: %s", e)
     store.maybe_purge(config.retention_days(), force=True)
 
-    app = FastAPI(title="SyncBridge", version=__version__)
+    stop = threading.Event()
+
+    def retry_worker() -> None:
+        while not stop.wait(30):
+            try:
+                engine.process_retries()
+            except Exception:
+                log.exception("Retry queue processing failed")
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_: FastAPI):
+        if engine.retry_queue:
+            threading.Thread(target=retry_worker, name="syncbridge-retry", daemon=True).start()
+        try:
+            yield
+        finally:
+            stop.set()
+
+    app = FastAPI(title="SyncBridge", version=__version__, lifespan=lifespan)
     app.state.store, app.state.engine = store, engine
 
     def process(loaders: list[Loader]) -> None:
@@ -177,6 +197,10 @@ def create_app(store: Store | None = None, connectors: dict[Platform, Connector]
     @app.get("/v1/activity")
     def activity(limit: int = 100, _: str = Depends(require_api_key)) -> list[dict]:
         return store.deliveries(max(1, min(limit, 1000)))
+
+    @app.get("/v1/retry-queue")
+    def retry_queue(_: str = Depends(require_api_key)) -> dict:
+        return {"enabled": engine.retry_queue, "pending": store.retry_count()}
 
     @app.get("/v1/audit")
     def audit(limit: int = 100, _: str = Depends(require_api_key)) -> list[dict]:

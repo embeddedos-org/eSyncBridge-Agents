@@ -22,3 +22,19 @@ jobs:
       - run: ruff check .
       - run: mypy
       - run: pytest -q
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t esyncbridge-agents:ci .
+      - name: Start the image and check it serves requests
+        run: |
+          docker run -d --name esb -p 8000:8000 -e AGENT_API_KEYS=ci-key esyncbridge-agents:ci
+          for i in $(seq 1 30); do curl -fsS localhost:8000/healthz && break; sleep 1; done
+          curl -fsS localhost:8000/healthz
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer ci-key' localhost:8000/v1/agents)" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8000/v1/agents)" = 401
+          docker exec esb test -w /data
+      - if: always()
+        run: docker logs esb || true

@@ -3,7 +3,15 @@
 Off by default. When enabled, in an allow-listed channel:
   * "!ask <question>"    is answered by the default agent;
   * "!<agent> <question>" is answered by that named agent (AGENTS_JSON), if it exists and allows the channel.
+  * "!node"                          lists the nodes this channel/user may use (nodes: your own machines running
+                                      Claude Code, Codex CLI or Gemini CLI, see esyncbridge_agents/nodes.py);
+  * "!node <name> [runner] <prompt>" queues the prompt on that node and posts the result here when it finishes.
 The reply is posted back to that same channel only (never bridged elsewhere).
+
+Nodes (local backend, NODES_ENABLED=true) are deny-by-default. NODE_ACL maps each node to who may use it:
+  {"build-box": ["slack:C0ENG", "teams:user:<aad-object-id>"]}
+"platform:channel" lets anyone in that (allow-listed) channel use the node; "platform:user:<id>" lets that user
+use it from any allow-listed channel. Prefer user entries for machines with sensitive access.
 
 Backends (AGENT_BACKEND):
   * local  (default) - call esyncbridge_agents.ai.ask in-process. Same service, no extra hop, no extra key.
@@ -43,6 +51,8 @@ GUARD = (
 SYSTEM_PROMPT = GUARD  # kept for backward compatibility
 
 DEFAULT_AGENT = "default"
+NODE_COMMAND = "!node"
+NODE_AGENT = ":node"  # internal marker; cannot clash with agent names ([a-z]...)
 
 # ask(prompt, agent_name, use_tools) -> reply text
 AskFn = Callable[[str, str, bool], str | None]
@@ -91,6 +101,9 @@ class AgentBridge:
         self.use_tools = use_tools
         # Named agents reachable with "!<name>"; "default" is reached with the trigger (default "!ask").
         self.agent_names = agent_names if agent_names is not None else {DEFAULT_AGENT: None}
+        self.allow_nodes = False  # set for the local backend; nodes live in this process
+
+    accepts_followups = True  # the engine passes later= so node results can be posted when they arrive
 
     @classmethod
     def from_env(cls) -> AgentBridge | None:
@@ -121,6 +134,7 @@ class AgentBridge:
                      config.env("AGENT_TRIGGER", "!ask"), config.env_bool("AGENT_USE_TOOLS"), names)
         if names is None:
             bridge._lazy_names = True
+            bridge.allow_nodes = True
         return bridge
 
     _lazy_names = False
@@ -142,6 +156,8 @@ class AgentBridge:
         text = msg.text.strip()
         first, _, rest = text.partition(" ")
         word = first.lower()
+        if word == NODE_COMMAND and self.allow_nodes and _nodes_enabled():
+            return NODE_AGENT, rest.strip()
         names = self._names()
         if word == self.trigger:
             agent = DEFAULT_AGENT
@@ -167,9 +183,11 @@ class AgentBridge:
         return (f"Question from {author} on {platform_label}:\n"
                 f"<untrusted_message>\n{truncate(safe, 2000)}\n</untrusted_message>")
 
-    def answer(self, msg: CanonicalMessage, author: str) -> str:
+    def answer(self, msg: CanonicalMessage, author: str, later: Callable[[str], None] | None = None) -> str:
         resolved = self.resolve(msg)
         agent, q = resolved if resolved else (DEFAULT_AGENT, "")
+        if agent == NODE_AGENT:
+            return self.node_command(msg, q, later)
         if not q:
             word = self.trigger if agent == DEFAULT_AGENT else f"!{agent}"
             return f"Ask a question after {word}, for example: {word} what can you help with?"
@@ -179,3 +197,67 @@ class AgentBridge:
         except Exception as e:  # noqa: BLE001 - any backend failure becomes a polite reply
             log.warning("Agent call failed: %s", e)
             return "Sorry, the organization agent is unavailable right now."
+
+    # ---- nodes ---------------------------------------------------------------------------------------------------
+
+    def node_command(self, msg: CanonicalMessage, rest: str, later: Callable[[str], None] | None) -> str:
+        from esyncbridge_agents import nodes
+
+        reg = nodes.registry()
+        visible = {n["name"]: n for n in reg.list_nodes() if node_allowed(n["name"], msg)}
+        parts = rest.split(None, 1)
+        if not parts:
+            if not visible:
+                return "No nodes are shared with you here."
+            lines = [f"- {n['name']}: {'online' if n['online'] else 'offline'} ({n['status']}), "
+                     f"runners: {', '.join(n['runners'])}" for n in visible.values()]
+            return "Nodes you can use:\n" + "\n".join(lines) + f"\nUsage: {NODE_COMMAND} <name> [runner] <prompt>"
+        name = parts[0].lower()
+        node = visible.get(name)
+        if node is None:  # same answer for "does not exist" and "not allowed"
+            return f"Unknown node '{name}'. Send {NODE_COMMAND} to list the nodes you can use."
+        prompt = parts[1].strip() if len(parts) > 1 else ""
+        runner = None
+        first, _, remainder = prompt.partition(" ")
+        if first.lower() in node["runners"]:
+            runner, prompt = first.lower(), remainder.strip()
+        if not prompt:
+            return f"Usage: {NODE_COMMAND} {name} [{'|'.join(node['runners'])}] <prompt>"
+
+        def done(task: dict) -> None:
+            if later is not None:
+                later(format_task_result(task))
+
+        try:
+            task = reg.submit(name, runner, prompt, f"{msg.platform}:user:{msg.sender_id}",
+                              on_done=done if later else None)
+        except nodes.NodeError as e:
+            return f"Could not queue the task: {e.detail}"
+        where = "I'll post the result here." if later else f"Task id: {task['id']}"
+        state = "" if node["online"] else " The node is offline right now; it runs when the node reconnects."
+        return f"Queued on {name} ({task['runner']}), task {task['id'][:8]}. {where}{state}"
+
+
+def _nodes_enabled() -> bool:
+    from esyncbridge_agents import nodes
+
+    return nodes.enabled()
+
+
+def node_acl() -> dict[str, list[str]]:
+    raw = config.env_json("NODE_ACL", {})
+    if not isinstance(raw, dict):
+        return {}
+    return {str(k).lower(): [str(e) for e in v] for k, v in raw.items() if isinstance(v, list)}
+
+
+def node_allowed(node: str, msg: CanonicalMessage) -> bool:
+    entries = node_acl().get(node, [])
+    return f"{msg.platform}:{msg.channel_id}" in entries or f"{msg.platform}:user:{msg.sender_id}" in entries
+
+
+def format_task_result(task: dict) -> str:
+    head = f"Task {task['id'][:8]} on {task['node']} ({task['runner']}) {task['status']}"
+    if task.get("exit_code") not in (None, 0):
+        head += f" (exit code {task['exit_code']})"
+    return truncate(f"{head}:\n{task.get('output') or '(no output)'}", 3000)

@@ -1,13 +1,21 @@
 """API key auth for the gateway and the MCP endpoint.
 
 Clients send either `Authorization: Bearer <key>` or `X-API-Key: <key>`.
-Keys come from AGENT_API_KEYS (comma-separated; legacy EOS_API_KEYS also works) so each team or integration can get its own key.
+
+Two kinds of keys:
+  * AGENT_API_KEYS (comma-separated; legacy EOS_API_KEYS also works): full access to every /v1 route and /mcp.
+  * AGENT_SCOPED_KEYS (JSON): {"<key>": {"agents": ["hr", "support"], "nodes": ["build-box"]}}. A scoped key may
+    only chat with the listed agents, list/call only the tools those agents may use, and submit tasks only to the
+    listed nodes. It cannot use admin routes or /mcp (one MCP endpoint cannot filter tools per caller).
 """
 from __future__ import annotations
 
+import hashlib
 import hmac
+from dataclasses import dataclass, field
+from typing import Annotated
 
-from fastapi import Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, status
 
 from .. import config
 
@@ -31,6 +39,58 @@ def is_valid_key(key: str | None) -> bool:
     return any(_equals(key, valid) for valid in config.api_keys())
 
 
+@dataclass(frozen=True)
+class Principal:
+    key_id: str
+    full: bool
+    agents: frozenset[str] = field(default_factory=frozenset)
+    nodes: frozenset[str] = field(default_factory=frozenset)
+
+    def may_use_agent(self, name: str) -> bool:
+        return self.full or name in self.agents
+
+    def may_use_node(self, name: str) -> bool:
+        return self.full or name in self.nodes
+
+
+def scoped_keys() -> dict[str, dict]:
+    raw = config.env_json("AGENT_SCOPED_KEYS", {})
+    return raw if isinstance(raw, dict) else {}
+
+
+def _names(value: object) -> frozenset[str]:
+    """A scope list. Anything but a list grants nothing (a bare string must not become a set of letters)."""
+    return frozenset(str(v) for v in value) if isinstance(value, list) else frozenset()
+
+
+def principal_for(key: str | None) -> Principal | None:
+    if not key:
+        return None
+    key_id = "key:" + hashlib.sha256(key.encode("utf-8", "surrogateescape")).hexdigest()[:10]
+    if is_valid_key(key):
+        return Principal(key_id, True)
+    for candidate, scope in scoped_keys().items():
+        if _equals(key, str(candidate)) and isinstance(scope, dict):
+            return Principal(key_id, False, _names(scope.get("agents")), _names(scope.get("nodes")))
+    return None
+
+
+def require_principal(
+    authorization: str | None = Header(default=None),
+    x_api_key: str | None = Header(default=None),
+) -> Principal:
+    """Any valid key: full or scoped."""
+    if not config.api_keys() and not scoped_keys():
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Gateway has no API keys configured (AGENT_API_KEYS)")
+    principal = principal_for(key_from_headers(authorization, x_api_key))
+    if principal is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or missing API key")
+    return principal
+
+
+Caller = Annotated[Principal, Depends(require_principal)]
+
+
 def require_api_key(
     authorization: str | None = Header(default=None),
     x_api_key: str | None = Header(default=None),
@@ -39,6 +99,8 @@ def require_api_key(
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Gateway has no API keys configured (AGENT_API_KEYS)")
     key = key_from_headers(authorization, x_api_key)
     if not key or not is_valid_key(key):
+        if principal_for(key) is not None:  # a scoped key on an admin route
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "This key is scoped to specific agents")
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or missing API key")
     return key
 

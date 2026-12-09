@@ -6,7 +6,9 @@ Two ways to run it:
 """
 from __future__ import annotations
 
+import contextlib
 import logging
+import weakref
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
@@ -25,16 +27,8 @@ def build_server() -> MCPServer:
         instructions="Tools for Jira, Salesforce, GitHub and other connected systems, plus the organization's AI assistant.",
     )
     for t in tools.available():
-        try:
-            server.add_tool(
-                t.func,
-                name=t.name,
-                description=t.description,
-                annotations=ToolAnnotations(read_only_hint=not t.writes, destructive_hint=t.writes,
-                                            open_world_hint=True),
-            )
-        except Exception as e:  # noqa: BLE001 - a third-party tool definition must never stop the gateway
-            log.error("Not exporting tool %s over MCP: %s: %s", t.name, type(e).__name__, e)
+        _export(server, t)
+    _follow_registry(server)
 
     def ask_agent(question: str, agent: str = "default") -> str:
         """Ask one of the organization's AI agents a question (see list_agents). It can use its allowed tools."""
@@ -52,6 +46,36 @@ def build_server() -> MCPServer:
     # Deprecated alias kept so MCP clients configured before the rename keep working.
     server.add_tool(ask_agent, name="ask_eos_agent", description="Deprecated alias of ask_agent.")
     return server
+
+
+def _export(server: MCPServer, t: tools.Tool) -> None:
+    try:
+        server.add_tool(
+            t.func,
+            name=t.name,
+            description=t.description,
+            annotations=ToolAnnotations(read_only_hint=not t.writes, destructive_hint=t.writes, open_world_hint=True),
+        )
+    except Exception as e:  # noqa: BLE001 - a third-party tool definition must never stop the gateway
+        log.error("Not exporting tool %s over MCP: %s: %s", t.name, type(e).__name__, e)
+
+
+def _follow_registry(server: MCPServer) -> None:
+    """Keep this server's tool list in sync with the registry (tools from MCP servers that come and go)."""
+    ref = weakref.ref(server)
+
+    def on_change(event: str, t: tools.Tool) -> None:
+        srv = ref()
+        if srv is None:  # server gone (e.g. a test app): stop listening
+            tools.remove_listener(on_change)
+            return
+        if event == "removed":
+            with contextlib.suppress(Exception):  # it may never have been exported
+                srv.remove_tool(t.name)
+        elif event == "added" and t in tools.available():
+            _export(srv, t)
+
+    tools.add_listener(on_change)
 
 
 def transport_security() -> TransportSecuritySettings:

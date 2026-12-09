@@ -16,7 +16,7 @@ Hard constraints:
 - **Open source**, Apache-2.0 OR MIT. No paid dependencies. Every external service is optional.
 - **Self-hosted per organization.** Each org runs its own instance and registers its own platform apps. No central
   SaaS operator, so no shared infrastructure bill and no third party holding the org's messages.
-- **Secure by default.** Everything is off until configured; least-privilege scopes; no message bodies at rest.
+- **Secure by default.** Everything is off until configured; least-privilege scopes; no message bodies at rest (except an opt-out retry queue for failed deliveries).
 
 What $0 cannot honestly provide (documented so nobody is misled):
 
