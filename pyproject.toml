@@ -25,6 +25,7 @@ dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.5"]
 [project.scripts]
 esyncbridge-slack-bot = "esyncbridge_agents.adapters.slack_bot:main"
 syncbridge-graph-subscribe = "syncbridge.connectors.msgraph:subscribe_cli"
+syncbridge-gmail-watch = "syncbridge.connectors.gmail:watch_cli"
 
 [tool.setuptools.packages.find]
 include = ["esyncbridge_agents*", "syncbridge*"]

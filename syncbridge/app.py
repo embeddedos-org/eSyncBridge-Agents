@@ -79,9 +79,10 @@ def create_app(store: Store | None = None, connectors: dict[Platform, Connector]
     def process(loaders: list[Loader]) -> None:
         for load in loaders:
             try:
-                msg = load()
-                if msg is not None:
-                    engine.handle(msg)
+                loaded = load()
+                for msg in (loaded if isinstance(loaded, list) else [loaded]):
+                    if msg is not None:
+                        engine.handle(msg)
             except Exception:
                 log.exception("Failed to process inbound event")
 

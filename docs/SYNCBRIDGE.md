@@ -35,7 +35,8 @@ restarts on hosts without a persistent disk.
 | google_chat | `spaces/AAAA...` |
 | zoom | channel JID used by the chatbot API |
 | webex | room id |
-| outlook | mailbox user id (inbound only: email ─► chat notifications) |
+| outlook | mailbox user id or UPN (email ─► chat, and chat ─► email to allow-listed recipients) |
+| gmail | mailbox address, e.g. `team@example.com` (email ─► chat, and chat ─► email to allow-listed recipients) |
 
 ## Platform setup
 
@@ -57,10 +58,31 @@ each bridged channel.
 - Limits: Workflows returns no message id, so replies made in Teams to a bridged copy are not threaded back to the
   origin. A Bot Framework outbound path is on the roadmap.
 
-### Outlook (`MS_*`, `OUTLOOK_CLIENT_STATE`, optional `OUTLOOK_INCLUDE_PREVIEW`)
-Application permission `Mail.Read`. **Restrict it to the mailboxes you intend** with an Exchange Online
-application access policy. Subscribe to `users/<user-id>/mailFolders('inbox')/messages` (renew within ~7 days).
-By default only sender and subject are bridged; `OUTLOOK_INCLUDE_PREVIEW=true` adds Graph's short `bodyPreview`.
+### Outlook mail (`MS_*`, `OUTLOOK_CLIENT_STATE`, optional `OUTLOOK_INCLUDE_PREVIEW`, `OUTLOOK_OUTBOUND_RECIPIENTS`)
+- Email → chat: application permission `Mail.Read`. **Restrict it to the mailboxes you intend** with an Exchange
+  Online application access policy. Subscribe to `users/<user-id>/mailFolders('inbox')/messages` (renew within
+  ~7 days). By default only sender and subject are bridged; `OUTLOOK_INCLUDE_PREVIEW=true` adds Graph's short `bodyPreview`.
+- Chat → email: application permission `Mail.Send` (restrict it the same way) and
+  `OUTLOOK_OUTBOUND_RECIPIENTS='{"<mailbox>": ["team@example.com"]}'`. Without an entry, sending to that mailbox
+  endpoint fails permanently and is logged as failed.
+
+### Gmail (`GMAIL_PUSH_AUDIENCE`, `GMAIL_PUSH_SA_EMAIL`, credentials, optional `GMAIL_INCLUDE_PREVIEW`, `GMAIL_OUTBOUND_RECIPIENTS`)
+- Credentials, one of:
+  - **Google Workspace:** `GMAIL_SERVICE_ACCOUNT_JSON`, a service account with domain-wide delegation for
+    `gmail.metadata` (or `gmail.readonly` with previews) and `gmail.send` if you send. SyncBridge impersonates each mailbox.
+  - **Personal Gmail / one mailbox:** `GMAIL_OAUTH_CLIENT_ID`, `GMAIL_OAUTH_CLIENT_SECRET`, `GMAIL_OAUTH_REFRESH_TOKEN`.
+- Email → chat: create a Pub/Sub topic and grant `gmail-api-push@system.gserviceaccount.com` the Publisher role.
+  Create a **push** subscription to `https://<host>/sync/webhooks/gmail` with authentication on; set
+  `GMAIL_PUSH_SA_EMAIL` to its service account and `GMAIL_PUSH_AUDIENCE` to its audience. Then start the watch and
+  **renew it at least every 7 days**: `syncbridge-gmail-watch team@example.com projects/<project>/topics/<topic>`.
+  Each push bridges INBOX mail received in the last `GMAIL_MAX_AGE_MINUTES` (default 15). Ids already seen are dropped.
+- Chat → email: `GMAIL_OUTBOUND_RECIPIENTS='{"team@example.com": ["ops@example.com"]}'`.
+- Cost: Gmail API and Pub/Sub usage for a typical mailbox fits in free quotas; check current limits for your volume.
+
+### Email loop prevention and limits
+Every email SyncBridge sends carries `X-SyncBridge: 1`; inbound mail with that header is ignored, so you can bridge
+Outlook ↔ Gmail ↔ chat in any combination. Replies to a bridged email are not threaded back into chat (yet), and
+attachments and HTML bodies are not bridged.
 
 ### Google Chat (`SYNC_GOOGLE_CHAT_AUDIENCE`, `SYNC_GOOGLE_CHAT_SERVICE_ACCOUNT_JSON`)
 Chat API → Configuration → HTTP endpoint `https://<host>/sync/webhooks/google_chat`; audience = project number

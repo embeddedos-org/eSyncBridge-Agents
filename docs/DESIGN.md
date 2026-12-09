@@ -33,8 +33,8 @@ What $0 cannot honestly provide (documented so nobody is misled):
 ```
                            ┌──────────────────── eSyncBridge-Agents (one container) ────────────────────┐
  Slack  Teams  Google Chat │  /sync  SyncBridge                                [built]                  │
- Zoom   Webex  Outlook ───►│    connectors: verify · normalize · send                                    │
-   (each org's own apps)   │    engine: dedup · loop guard · route · thread map · retry                 │
+ Zoom · Webex · Outlook ──►│    connectors: verify · normalize · send                                    │
+ Gmail  (each org's apps)  │    engine: dedup · loop guard · route · thread map · retry                 │
                            │    store (SQLite): bridges · message-id links · deliveries · audit         │
                            │         │ !ask (allow-listed)                                              │
                            │         ▼                                                                  │
@@ -132,7 +132,7 @@ Free-tier limits are set by each provider and change over time; check current te
 | Phase | Deliverable | Status |
 |---|---|---|
 | 0 | Rename eos-agents ─► eSyncBridge-Agents; merge SyncBridge; dual license; Dockerfile | built |
-| 1 | Sync core + Slack, Teams, Google Chat, Webex, Outlook (inbound), Zoom (experimental); agent `!ask` | built |
+| 1 | Sync core + Slack, Teams, Google Chat, Webex, Zoom (experimental), Outlook mail and Gmail (both directions, loop-safe); agent `!ask` | built |
 | 2 | App manifests per platform; Graph subscription auto-renewal; Teams Bot Framework outbound (threading + ids) | planned |
 | 3 | `/admin` dashboard with Google / Entra OIDC sign-in and group roles | planned |
 | 4 | Directory sync + cross-platform identity mapping + drift report | planned |

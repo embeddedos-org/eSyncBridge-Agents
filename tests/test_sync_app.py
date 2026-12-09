@@ -98,3 +98,33 @@ def test_gateway_mounts_syncbridge_when_enabled(monkeypatch, tmp_path):
         assert c.get("/sync/v1/bridges").status_code == 401
         assert c.get("/sync/v1/bridges", headers=AUTH).json() == []
         assert c.get("/healthz").json()["ok"] is True  # gateway routes unaffected
+
+
+def test_gmail_push_through_app_bridges_each_new_mail(monkeypatch, store, fakes):
+    import base64
+    import time as _time
+
+    from syncbridge.connectors.gmail import GmailConnector
+
+    for k, v in {"SYNCBRIDGE_API_KEYS": API_KEY, "GMAIL_PUSH_AUDIENCE": "aud", "GMAIL_PUSH_SA_EMAIL": "push@p.iam",
+                 "GMAIL_OAUTH_CLIENT_ID": "i", "GMAIL_OAUTH_CLIENT_SECRET": "s", "GMAIL_OAUTH_REFRESH_TOKEN": "r"}.items():
+        monkeypatch.setenv(k, v)
+    gmail = GmailConnector()
+    monkeypatch.setattr(gmail, "verify", lambda req: None)
+    now_ms = str(int(_time.time() * 1000))
+    pages = {"messages": {"messages": [{"id": "a"}, {"id": "b"}]},
+             **{f"messages/{i}": {"id": i, "internalDate": now_ms,
+                                  "payload": {"headers": [{"name": "From", "value": f"{i}@x.com"},
+                                                          {"name": "Subject", "value": f"S-{i}"}]}} for i in "ab"}}
+    monkeypatch.setattr(gmail, "_get", lambda mailbox, path, params=None: pages[path])
+    connectors = {**fakes, Platform.GMAIL: gmail}
+    store.create_bridge("mail", [(Platform.GMAIL, "team@x.com", "send"), (Platform.WEBEX, "R1", "receive")])
+    app = create_app(store=store, connectors=connectors, agent=None,
+                     engine=SyncEngine(store, connectors, sleep=lambda _: None))
+    data = base64.b64encode(json.dumps({"emailAddress": "team@x.com", "historyId": "1"}).encode()).decode()
+    with TestClient(app) as c:
+        r = c.post("/webhooks/gmail", json={"message": {"data": data}})
+        assert r.status_code == 200
+        assert [out.subject for _, out in fakes[Platform.WEBEX].sent] == ["S-a", "S-b"]
+        c.post("/webhooks/gmail", json={"message": {"data": data}})  # same push again: nothing new
+        assert len(fakes[Platform.WEBEX].sent) == 2

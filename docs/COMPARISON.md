@@ -13,7 +13,7 @@ existence and title of the page/announcement is confirmed · **—** = not verif
 
 | Option | What it is | Source | Status |
 |---|---|---|---|
-| **eSyncBridge-Agents** | Open-source (Apache-2.0 OR MIT), self-hosted bridge for Slack, Teams, Google Chat, Webex, Zoom (experimental) and Outlook (inbound), plus an AI agent gateway with REST and MCP | this repository | Verified (code) |
+| **eSyncBridge-Agents** | Open-source (Apache-2.0 OR MIT), self-hosted bridge for Slack, Teams, Google Chat, Webex, Zoom (experimental), Outlook mail and Gmail, plus an AI agent gateway with REST and MCP | this repository | Verified (code) |
 | **SyncRivo** | Commercial messaging-interoperability platform for Slack, Microsoft Teams, Google Chat, Zoom Team Chat and Webex | [syncrivo.ai](https://syncrivo.ai/en/integrations/slack-teams-google-chat), [pricing](https://syncrivo.ai/pricing) | Vendor text |
 | **Mio** | Commercial chat-interoperability product; Google announced Google Chat ↔ Slack interoperability with Mio in August 2023 | [m.io](https://www.m.io/), [Google Workspace Updates](https://workspaceupdates.googleblog.com/2023/08/google-chat-slack-interoperability-mio.html) | Page exists |
 | **Conclude Connect** | Commercial product; its page is the target of a "slack to teams" search ad, so it presumably connects Slack and Teams (not checked on the page) | [conclude.io/product/connect](https://conclude.io/product/connect/) | Page exists |
@@ -52,7 +52,8 @@ are unverified.
 | Google Chat | ⚠️ messages that @mention the app ¹ | ✅ | ✅ | — | ✅ |
 | Webex | ⚠️ messages that @mention the bot ¹ | ✅ | — | — | — |
 | Zoom Team Chat | ⚠️ experimental | ✅ | — | — | — |
-| Outlook / email | ✅ email → chat notifications | — | — | — | — |
+| Outlook mail | ✅ email ↔ chat (chat → email to allow-listed recipients) | — | — | — | — |
+| Gmail | ✅ email ↔ chat (chat → email to allow-listed recipients) | — | — | — | — |
 
 ¹ A platform rule for HTTP Google Chat apps and Webex bots in group spaces, not a SyncBridge choice. Receiving every
 Google Chat space message needs the Workspace Events API (roadmap).

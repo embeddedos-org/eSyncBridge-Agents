@@ -13,6 +13,7 @@ class Platform(StrEnum):
     ZOOM = "zoom"
     WEBEX = "webex"
     OUTLOOK = "outlook"
+    GMAIL = "gmail"
 
 
 LABELS = {
@@ -22,6 +23,7 @@ LABELS = {
     Platform.ZOOM: "Zoom",
     Platform.WEBEX: "Webex",
     Platform.OUTLOOK: "Outlook",
+    Platform.GMAIL: "Gmail",
 }
 
 

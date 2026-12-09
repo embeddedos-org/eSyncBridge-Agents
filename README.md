@@ -1,7 +1,7 @@
 # eSyncBridge-Agents
 
 **Free, open-source, self-hosted chat interoperability.** Keep conversations in sync across **Slack, Microsoft
-Teams, Google Chat, Webex, Zoom Team Chat and Outlook**, run **multiple AI agents** (HR, support, engineering, …)
+Teams, Google Chat, Webex, Zoom Team Chat, Outlook mail and Gmail**, run **multiple AI agents** (HR, support, engineering, …)
 that answer in every one of those places, and plug in **any number of MCP servers**: their tools become available
 to your agents, your REST API and your own MCP endpoint.
 
@@ -48,19 +48,22 @@ Everything runs as **one container**. Every platform, connector and feature is *
 
 What the code in this repository does today (v0.1). ✅ supported · ⚠️ partial or with a platform limit · ❌ not yet.
 
-| | Slack | Teams | Google Chat | Webex | Zoom Team Chat | Outlook |
-|---|---|---|---|---|---|---|
-| Receive messages | ✅ Events API | ✅ Graph change notifications | ⚠️ only messages that @mention the app ¹ | ⚠️ only messages that @mention the bot ¹ | ⚠️ experimental ² | ✅ new mail (sender + subject) |
-| Post messages | ✅ | ✅ via a Workflows webhook | ✅ | ✅ | ⚠️ experimental ² | ❌ email → chat only |
-| Thread / reply mapping | ✅ both ways | ⚠️ Teams replies → others; not into Teams ³ | ✅ | ✅ | ⚠️ experimental ² | n/a |
-| Edits, deletes, reactions | ❌ | ❌ | ❌ | ❌ | ❌ | n/a |
-| Files / attachments | ❌ (a note is added) | ❌ | ❌ | ❌ | ❌ | ❌ |
-| AI agents in channel (`!ask`, `!<agent>`) | ✅ | ✅ | ✅ | ✅ | ⚠️ ² | n/a |
-| Inbound authenticity check | HMAC + timestamp | `clientState` | Google-signed token, exact signer | HMAC | HMAC + timestamp | `clientState` |
+| | Slack | Teams | Google Chat | Webex | Zoom Team Chat | Outlook mail | Gmail |
+|---|---|---|---|---|---|---|---|
+| Receive | ✅ Events API | ✅ Graph change notifications | ⚠️ only messages that @mention the app ¹ | ⚠️ only messages that @mention the bot ¹ | ⚠️ experimental ² | ✅ new mail (sender + subject ⁴) | ✅ new INBOX mail via Pub/Sub push (sender + subject ⁴) |
+| Send | ✅ | ✅ via a Workflows webhook | ✅ | ✅ | ⚠️ experimental ² | ✅ Graph sendMail to allow-listed recipients ⁵ | ✅ Gmail API send to allow-listed recipients ⁵ |
+| Thread / reply mapping | ✅ both ways | ⚠️ Teams replies → others; not into Teams ³ | ✅ | ✅ | ⚠️ experimental ² | ❌ (email replies not bridged back) | ❌ (email replies not bridged back) |
+| Edits, deletes, reactions | ❌ | ❌ | ❌ | ❌ | ❌ | n/a | n/a |
+| Files / attachments | ❌ (a note is added) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| AI agents in channel (`!ask`, `!<agent>`) | ✅ | ✅ | ✅ | ✅ | ⚠️ ² | n/a | n/a |
+| Inbound authenticity check | HMAC + timestamp | `clientState` | Google-signed token, exact signer | HMAC | HMAC + timestamp | `clientState` | Google-signed Pub/Sub token, exact signer |
 
 ¹ A platform rule for HTTP Chat apps and Webex bots in group spaces. ² Signatures follow Zoom's documented scheme,
 but the message-field mapping has not been tested against live Zoom events. ³ Teams Workflows webhooks return no
-message id; Bot Framework outbound is on the roadmap. Full setup and limits: **[docs/SYNCBRIDGE.md](docs/SYNCBRIDGE.md)**.
+message id; Bot Framework outbound is on the roadmap. ⁴ Message previews are opt-in (`OUTLOOK_INCLUDE_PREVIEW`,
+`GMAIL_INCLUDE_PREVIEW`); full bodies are never bridged. ⁵ Chat → email only goes to an explicit per-mailbox
+recipient allow-list, and every outgoing email carries `X-SyncBridge: 1` so mail SyncBridge sent is never bridged
+again. That makes Outlook ↔ Gmail ↔ chat bridges loop-free. Full setup and limits: **[docs/SYNCBRIDGE.md](docs/SYNCBRIDGE.md)**.
 
 ## How it compares
 
@@ -73,7 +76,7 @@ Vendor products change often, so check each vendor's site before you decide.
 | Source code | ✅ public | ❌ | ❌ | ❌ | ❌ | ✅ yours |
 | Self-host | ✅ one container | ❌ (US hosting on Google Cloud ᵃ) | — | — | — | ✅ |
 | License cost | **$0** | Enterprise, custom quote; no free tier ᵃ | — | — | — | $0, plus your time |
-| Platforms | Slack, Teams, Google Chat, Webex, Zoom (exp.), Outlook (in) | Slack, Teams, Google Chat, Zoom Team Chat, Webex ᵃ | Includes Google Chat ↔ Slack ᵇ | Slack ↔ Teams (inferred) ᶜ | Slack ↔ Google Chat ᵈ | Whatever you build |
+| Platforms | Slack, Teams, Google Chat, Webex, Zoom (exp.), Outlook mail, Gmail | Slack, Teams, Google Chat, Zoom Team Chat, Webex ᵃ | Includes Google Chat ↔ Slack ᵇ | Slack ↔ Teams (inferred) ᶜ | Slack ↔ Google Chat ᵈ | Whatever you build |
 | Who holds your messages in transit | Your server only | Vendor | Vendor | Vendor | Vendor | You |
 | Message bodies stored | Never | — | — | — | — | Your choice |
 | Multiple AI agents built in | ✅ | — | — | — | — | ❌ |
@@ -154,7 +157,7 @@ server marks them read-only or you set `"read_only": true`.
  Google Chat ─────┤ ─────────────► │   verify ─► normalize ─► dedup/loop-guard ─► route   │──► deliver to the other
  Zoom Team Chat ──┤   (signed)     │   bridges · message-id links · delivery + audit log  │    mapped channels
  Webex ───────────┤                │        │ "!ask ..." in allow-listed channels          │
- Outlook mail ────┘                │        ▼                                             │
+ Outlook · Gmail ─┘                │        ▼                                             │
                                    │ AI core  ai.ask() ─► Gemini + tools registry         │
  Slack bot / Google Chat bot ────► │   connectors: Jira · Salesforce · GitHub · …         │
  Apps & scripts ─────────────────► │ /v1/chat, /v1/tools   (API gateway)                  │
@@ -216,7 +219,7 @@ Per-platform app setup (scopes, webhook URLs, subscriptions): **[docs/SYNCBRIDGE
 | GET | `/v1/agents`, `/v1/mcp-servers` | `AGENT_API_KEYS` | Configured agents; external MCP servers and their tools |
 | ANY | `/mcp` | `AGENT_API_KEYS` | MCP server (Streamable HTTP) |
 | POST | `/webhooks/google-chat`, `/webhooks/jira`, `/webhooks/salesforce` | platform-signed / shared secret | Agent bots and automations |
-| POST | `/sync/webhooks/{slack,teams,google_chat,zoom,webex,outlook}` | platform signature / token | SyncBridge inbound events |
+| POST | `/sync/webhooks/{slack,teams,google_chat,zoom,webex,outlook,gmail}` | platform signature / token | SyncBridge inbound events |
 | GET/POST/PATCH/DELETE | `/sync/v1/bridges[/{id}]` | `SYNCBRIDGE_API_KEYS` | Manage channel mappings |
 | GET | `/sync/v1/connectors`, `/sync/v1/activity`, `/sync/v1/audit` | `SYNCBRIDGE_API_KEYS` | Status, delivery log (metadata only), audit log |
 
@@ -248,7 +251,8 @@ discovered on your external MCP servers (`<server>__<tool>`). `ask_eos_agent` re
 - Every webhook is verified; Google tokens must come from the **exact** expected signer, not just any `*.gserviceaccount.com` account.
 - Message bodies are never written to disk; logs hold ids and statuses and are purged after `SYNCBRIDGE_RETENTION_DAYS`.
 - Bridged text is escaped so it cannot trigger `@channel` / `@all` on the destination.
-- Outlook bridges sender + subject only unless you opt in to previews.
+- Outlook and Gmail bridge sender + subject only unless you opt in to previews; chat → email only reaches
+  allow-listed recipients, and SyncBridge's own emails are tagged so they are never re-bridged.
 - Agents are off by default in bridged channels, allow-listed per channel, treat chat text as untrusted data, and
   run without tools unless you enable them; write tools need `ALLOW_WRITE_TOOLS=true`.
 - Each agent can only call the tools its allow-list matches; calls to other tools are refused, not executed.

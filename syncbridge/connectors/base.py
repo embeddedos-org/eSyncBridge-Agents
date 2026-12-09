@@ -34,9 +34,9 @@ class WebhookRequest:
     body: bytes
 
 
-# A loader returns the normalized message, or None to skip. Loaders run after the HTTP response is sent,
-# so they may call the platform API (e.g. Webex and Graph webhooks carry only an id).
-Loader = Callable[[], CanonicalMessage | None]
+# A loader returns the normalized message (or a list of them), or None to skip. Loaders run after the HTTP
+# response is sent, so they may call the platform API (e.g. Webex, Graph and Gmail pushes carry only ids).
+Loader = Callable[[], CanonicalMessage | list[CanonicalMessage] | None]
 
 
 @dataclass
