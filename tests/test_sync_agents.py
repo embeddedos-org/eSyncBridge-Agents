@@ -19,9 +19,17 @@ def test_from_env_is_off_by_default(monkeypatch):
 def test_remote_backend_requires_https(monkeypatch):
     monkeypatch.setenv("AGENTS_ENABLED", "true")
     monkeypatch.setenv("AGENT_BACKEND", "remote")
-    monkeypatch.setenv("EOS_AGENT_API_KEY", "k")
-    monkeypatch.setenv("EOS_AGENT_URL", "http://agent.example")
+    monkeypatch.setenv("AGENT_REMOTE_API_KEY", "k")
+    monkeypatch.setenv("AGENT_REMOTE_URL", "http://agent.example")
     assert AgentBridge.from_env() is None
+    monkeypatch.setenv("AGENT_REMOTE_URL", "https://agent.example")
+    assert AgentBridge.from_env() is not None
+
+
+def test_remote_backend_accepts_legacy_env_names(monkeypatch):
+    monkeypatch.setenv("AGENTS_ENABLED", "true")
+    monkeypatch.setenv("AGENT_BACKEND", "remote")
+    monkeypatch.setenv("EOS_AGENT_API_KEY", "k")
     monkeypatch.setenv("EOS_AGENT_URL", "https://agent.example")
     assert AgentBridge.from_env() is not None
 

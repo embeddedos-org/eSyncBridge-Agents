@@ -24,17 +24,25 @@ def allow_write_tools() -> bool:
 
 
 def api_keys() -> list[str]:
-    """Keys accepted by the gateway and the MCP endpoint (comma-separated EOS_API_KEYS)."""
-    return env_list("EOS_API_KEYS")
+    """Keys accepted by the gateway and the MCP endpoint (comma-separated AGENT_API_KEYS).
+
+    EOS_API_KEYS is still read as a fallback for deployments created before the rename.
+    """
+    return env_list("AGENT_API_KEYS") or env_list("EOS_API_KEYS")
 
 
-DEFAULT_SYSTEM_PROMPT = (
-    "You are the EoS Agent for the Embedded Operating Systems Research Foundation (EoS), "
-    "an open-source nonprofit building the embedded open operating system for physical AI. "
-    "Be concise and accurate. Use the available tools when a question needs live data from "
-    "Jira, Salesforce, GitHub or other connected systems, and say so when you could not find something."
-)
+def agent_name() -> str:
+    return env("AGENT_NAME", "eSyncBridge Agent")
+
+
+def org_name() -> str:
+    return env("ORG_NAME", "your organization")
 
 
 def system_prompt() -> str:
-    return env("SYSTEM_PROMPT", DEFAULT_SYSTEM_PROMPT)
+    default = (
+        f"You are {agent_name()}, the AI assistant for {org_name()}. "
+        "Be concise and accurate. Use the available tools when a question needs live data from "
+        "Jira, Salesforce, GitHub or other connected systems, and say so when you could not find something."
+    )
+    return env("SYSTEM_PROMPT", default)

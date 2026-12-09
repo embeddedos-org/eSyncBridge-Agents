@@ -56,7 +56,7 @@ call the AI core in-process (`AGENT_BACKEND=local`) with no extra network hop or
 ## 3. Flows
 
 ### 3.1 Organization setup
-1. Deploy the container (section 5), set `EOS_API_KEYS`, `SYNCBRIDGE_API_KEYS`, `SYNCBRIDGE_ENABLED=true`.
+1. Deploy the container (section 5), set `AGENT_API_KEYS`, `SYNCBRIDGE_API_KEYS`, `SYNCBRIDGE_ENABLED=true`.
 2. On each platform, create the org's own app (step-by-step in [SYNCBRIDGE.md](SYNCBRIDGE.md)); paste its secrets as env vars.
    **[planned]** ship ready-made manifests (Slack app manifest, Teams app package, Zoom/Webex app definitions) so this is upload-and-approve.
 3. Declare bridges in `SYNCBRIDGE_BRIDGES_JSON` or create them via `/sync/v1/bridges`.

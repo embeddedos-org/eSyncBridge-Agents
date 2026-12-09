@@ -5,7 +5,7 @@ is answered by the agent, and the reply is posted back to that same channel only
 
 Backends (AGENT_BACKEND):
   * local  (default) - call esyncbridge_agents.ai.ask in-process. Same service, no extra hop, no extra key.
-  * remote           - call another eSyncBridge-Agents gateway's POST /v1/chat (EOS_AGENT_URL + EOS_AGENT_API_KEY).
+  * remote           - call another eSyncBridge-Agents gateway's POST /v1/chat (AGENT_REMOTE_URL + AGENT_REMOTE_API_KEY).
 
 Security model:
   * Explicit allow-list of channels (AGENT_ALLOWED_CHANNELS="slack:C123,webex:Y2lz...") - empty means none.
@@ -15,7 +15,7 @@ Security model:
   * Only the question is sent - never channel history.
 
 Env: AGENTS_ENABLED, AGENT_BACKEND, AGENT_ALLOWED_CHANNELS, AGENT_TRIGGER, AGENT_USE_TOOLS,
-     EOS_AGENT_URL, EOS_AGENT_API_KEY (remote backend only).
+     AGENT_REMOTE_URL, AGENT_REMOTE_API_KEY (remote backend only; legacy EOS_AGENT_URL / EOS_AGENT_API_KEY also work).
 """
 from __future__ import annotations
 
@@ -75,12 +75,13 @@ class AgentBridge:
             return None
         backend = (config.env("AGENT_BACKEND", "local") or "local").lower()
         if backend == "remote":
-            url, key = config.env("EOS_AGENT_URL"), config.env("EOS_AGENT_API_KEY")
+            url = config.env("AGENT_REMOTE_URL") or config.env("EOS_AGENT_URL")
+            key = config.env("AGENT_REMOTE_API_KEY") or config.env("EOS_AGENT_API_KEY")
             if not url or not key:
-                log.warning("AGENT_BACKEND=remote needs EOS_AGENT_URL and EOS_AGENT_API_KEY; agents stay off")
+                log.warning("AGENT_BACKEND=remote needs AGENT_REMOTE_URL and AGENT_REMOTE_API_KEY; agents stay off")
                 return None
             if not url.startswith("https://") and not url.startswith("http://localhost"):
-                log.warning("EOS_AGENT_URL must be https:// (or http://localhost for development); agents stay off")
+                log.warning("AGENT_REMOTE_URL must be https:// (or http://localhost for development); agents stay off")
                 return None
             ask = remote_ask_factory(url, key)
         elif backend == "local":

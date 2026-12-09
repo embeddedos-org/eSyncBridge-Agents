@@ -58,7 +58,7 @@ def create_app() -> FastAPI:
         async with mcp.session_manager.run():
             yield
 
-    app = FastAPI(title="EoS Agent Gateway", version=__version__, lifespan=lifespan)
+    app = FastAPI(title="eSyncBridge-Agents Gateway", version=__version__, lifespan=lifespan)
 
     @app.get("/healthz")
     def healthz() -> dict:

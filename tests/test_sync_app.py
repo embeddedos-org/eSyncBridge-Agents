@@ -87,7 +87,7 @@ def test_bridges_seeded_from_config_once(monkeypatch, store, fakes):
 def test_gateway_mounts_syncbridge_when_enabled(monkeypatch, tmp_path):
     from esyncbridge_agents.gateway.app import create_app as create_gateway
 
-    monkeypatch.setenv("EOS_API_KEYS", "gw-key")
+    monkeypatch.setenv("AGENT_API_KEYS", "gw-key")
     monkeypatch.setenv("SYNCBRIDGE_API_KEYS", API_KEY)
     monkeypatch.setenv("SYNCBRIDGE_DB_PATH", str(tmp_path / "sync.db"))
     with TestClient(create_gateway()) as c:

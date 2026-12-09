@@ -2,7 +2,7 @@
 
 Salesforce Setup -> Named Credentials / External Credentials:
   URL:    https://<gateway>
-  Header: X-EoS-Webhook-Secret: <SALESFORCE_WEBHOOK_SECRET>
+  Header: X-Webhook-Secret: <SALESFORCE_WEBHOOK_SECRET>
 Flow HTTP Callout: POST /webhooks/salesforce with {"object_name": "Opportunity", "record_id": "{!$Record.Id}",
                                                   "question": "Summarize next steps"}
 Response: {"answer": "..."} which the Flow can write to a field or a Chatter post.
@@ -26,8 +26,9 @@ class SalesforceEvent(BaseModel):
 
 
 @router.post("/webhooks/salesforce")
-def salesforce_event(event: SalesforceEvent, x_eos_webhook_secret: str | None = Header(default=None)) -> dict:
-    require_shared_secret("SALESFORCE_WEBHOOK_SECRET", x_eos_webhook_secret)
+def salesforce_event(event: SalesforceEvent, x_webhook_secret: str | None = Header(default=None),
+    x_eos_webhook_secret: str | None = Header(default=None)) -> dict:
+    require_shared_secret("SALESFORCE_WEBHOOK_SECRET", x_webhook_secret or x_eos_webhook_secret)  # legacy header
     prompt = event.question
     if event.object_name and event.record_id:
         if not all(config.env(v) for v in ("SF_INSTANCE_URL", "SF_CLIENT_ID", "SF_CLIENT_SECRET")):

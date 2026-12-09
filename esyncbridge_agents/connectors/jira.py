@@ -59,7 +59,7 @@ def _summary(issue: dict) -> dict:
 
 @tool("jira")
 def jira_search(jql: str, max_results: int = 10) -> list[dict]:
-    """Search Jira issues with a JQL query, e.g. 'project = EOS AND status != Done ORDER BY updated DESC'.
+    """Search Jira issues with a JQL query, e.g. 'project = ABC AND status != Done ORDER BY updated DESC'.
     Returns key, summary, status, assignee, priority and link for each issue."""
     data = request(
         "GET",
@@ -72,7 +72,7 @@ def jira_search(jql: str, max_results: int = 10) -> list[dict]:
 
 @tool("jira")
 def jira_get_issue(issue_key: str) -> dict:
-    """Get one Jira issue by key (e.g. 'EOS-123') including its description and latest comments."""
+    """Get one Jira issue by key (e.g. 'ABC-123') including its description and latest comments."""
     issue = request(
         "GET",
         f"{_base()}/rest/api/3/issue/{issue_key}",

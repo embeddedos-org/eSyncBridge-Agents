@@ -15,7 +15,7 @@ public issue.
 | Mention spoofing across platforms | Bridged text is escaped per platform (Slack `<!channel>`, Google Chat `<users/all>`); Webex receives plain text. |
 | Data at rest | No message bodies are stored. Only ids, platforms, statuses and timestamps, purged after `SYNCBRIDGE_RETENTION_DAYS` (default 30). |
 | Over-broad mail access | Outlook bridges sender + subject only by default; restrict `Mail.Read` with an Exchange application access policy. |
-| Admin API abuse | Separate key sets: `SYNCBRIDGE_API_KEYS` (sync admin) and `EOS_API_KEYS` (agents); constant-time comparison; admin actions audited with a key fingerprint, never the key. |
+| Admin API abuse | Separate key sets: `SYNCBRIDGE_API_KEYS` (sync admin) and `AGENT_API_KEYS` (agents); constant-time comparison; admin actions audited with a key fingerprint, never the key. |
 | Prompt injection via chat | Agents are off by default and allow-listed per channel; chat text is wrapped as untrusted data; tool use is off unless `AGENT_USE_TOOLS=true`; write tools need `ALLOW_WRITE_TOOLS=true`; only the question is sent, never history. This reduces risk but cannot eliminate it. |
 | Secret leakage | Secrets only via environment variables; `.env` is gitignored; run `gitleaks git . --redact` before releases. |
 
@@ -23,6 +23,6 @@ public issue.
 
 - Serve only over HTTPS. Webhook signatures protect integrity, not confidentiality.
 - Give each platform app the minimum scopes in [docs/SYNCBRIDGE.md](docs/SYNCBRIDGE.md).
-- Rotate `SYNCBRIDGE_API_KEYS` / `EOS_API_KEYS` by adding the new key, updating clients, then removing the old one.
+- Rotate `SYNCBRIDGE_API_KEYS` / `AGENT_API_KEYS` by adding the new key, updating clients, then removing the old one.
 - If you use a free AI API tier, check its data-use terms; some free tiers allow the provider to use prompts for
   training. Use a paid tier or a self-hosted model for sensitive organizations.

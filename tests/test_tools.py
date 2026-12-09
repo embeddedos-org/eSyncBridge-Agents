@@ -14,6 +14,8 @@ def test_no_tools_without_credentials():
 
 def test_connector_enabled_by_env(monkeypatch):
     monkeypatch.setenv("GITHUB_TOKEN", "x")
+    assert "github_list_repos" not in names(tools.available())  # GITHUB_ORG is required too (no default org)
+    monkeypatch.setenv("GITHUB_ORG", "example-org")
     avail = names(tools.available())
     assert {"github_list_repos", "github_list_issues", "github_list_pull_requests"} <= avail
     assert "github_create_issue" not in avail  # write tool is off by default
@@ -21,6 +23,7 @@ def test_connector_enabled_by_env(monkeypatch):
 
 def test_write_tools_need_opt_in(monkeypatch):
     monkeypatch.setenv("GITHUB_TOKEN", "x")
+    monkeypatch.setenv("GITHUB_ORG", "example-org")
     monkeypatch.setenv("ALLOW_WRITE_TOOLS", "true")
     assert "github_create_issue" in names(tools.available())
 

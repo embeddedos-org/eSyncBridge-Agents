@@ -4,14 +4,15 @@
 # It is idempotent — safe to re-run.
 set -euo pipefail
 
-# ---- CONFIG (edit if needed) ------------------------------------------------
-PROJECT="crafty-student-509000-i5"                       # the GCP project
-REGION="us-central1"                                     # Cloud Run + Scheduler region
-RUNTIME_SA="audit-ingest@${PROJECT}.iam.gserviceaccount.com"  # created earlier
-IMPERSONATE_ADMIN="srikanth@embeddedos.org"              # admin to impersonate
-JOB="audit-poller"
-SCHEDULE="*/15 * * * *"                                  # every 15 minutes
-DATASET="audit"
+# ---- CONFIG (set via environment) -------------------------------------------
+#   PROJECT=my-gcp-project IMPERSONATE_ADMIN=reports-bot@example.com ./deploy.sh
+PROJECT="${PROJECT:?set PROJECT to your GCP project id}"
+IMPERSONATE_ADMIN="${IMPERSONATE_ADMIN:?set IMPERSONATE_ADMIN to a Workspace admin with the Reports privilege}"
+REGION="${REGION:-us-central1}"                          # Cloud Run + Scheduler region
+RUNTIME_SA="${RUNTIME_SA:-audit-ingest@${PROJECT}.iam.gserviceaccount.com}"  # create it first (see README)
+JOB="${JOB:-audit-poller}"
+SCHEDULE="${SCHEDULE:-*/15 * * * *}"                     # every 15 minutes
+DATASET="${DATASET:-audit}"
 # ----------------------------------------------------------------------------
 
 gcloud config set project "$PROJECT"

@@ -5,7 +5,8 @@ import pytest
 # Make sure no real credentials from the developer's shell leak into tests.
 for var in list(os.environ):
     if var.startswith(("JIRA_", "SF_", "GITHUB_", "SLACK_", "GEMINI_", "GOOGLE_CHAT_", "EOS_", "ALLOW_WRITE",
-                       "SYNC_", "SYNCBRIDGE_", "WEBEX_", "ZOOM_", "MS_", "TEAMS_", "OUTLOOK_", "AGENT")):
+                       "SYNC_", "SYNCBRIDGE_", "WEBEX_", "ZOOM_", "MS_", "TEAMS_", "OUTLOOK_", "AGENT", "ORG_NAME",
+                       "SYSTEM_PROMPT")):
         os.environ.pop(var)
 
 API_KEY = "test-key-123"
@@ -13,7 +14,7 @@ API_KEY = "test-key-123"
 
 @pytest.fixture
 def client(monkeypatch):
-    monkeypatch.setenv("EOS_API_KEYS", f"other-key,{API_KEY}")
+    monkeypatch.setenv("AGENT_API_KEYS", f"other-key,{API_KEY}")
     from fastapi.testclient import TestClient
 
     from esyncbridge_agents.gateway.app import create_app

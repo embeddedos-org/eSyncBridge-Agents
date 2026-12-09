@@ -1,6 +1,6 @@
 # Adding a connector
 
-A connector links EoS Agent to a third-party system. Once you register it, its tools work everywhere: in the Slack and Google Chat bots (through Gemini function calling), at `/v1/tools`, and over MCP.
+A connector links the agent to a third-party system. Once you register it, its tools work everywhere: in the Slack and Google Chat bots (through Gemini function calling), at `/v1/tools`, and over MCP.
 
 ## 1. Create `esyncbridge_agents/connectors/<name>.py`
 
@@ -11,7 +11,7 @@ from .http import request
 
 register_connector(
     "notion",                                   # unique name
-    "Notion: search pages in the EoS workspace.",
+    "Notion: search pages in the configured workspace.",
     ("NOTION_TOKEN",),                          # env vars that must be set to enable it
 )
 
@@ -52,4 +52,4 @@ Add the module to the import line in `esyncbridge_agents/connectors/__init__.py`
 
 ## Ideas for next connectors
 
-Google Drive and Calendar, Notion, Confluence, Zendesk, HubSpot, monday.com, QuickBooks (read-only), Discourse (the EoS forum), and PagerDuty.
+Google Drive and Calendar, Notion, Confluence, Zendesk, HubSpot, monday.com, QuickBooks (read-only), Discourse, and PagerDuty.

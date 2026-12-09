@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-eSyncBridge-Agents (formerly eos-agents) — Google Workspace audit-log poller.
+eSyncBridge-Agents — Google Workspace audit-log poller.
 
 Pulls Admin SDK Reports API activity streams (login, token, admin, saml, drive)
 on each run and writes normalized events into BigQuery. Designed to run as a
@@ -8,7 +8,7 @@ Cloud Run Job triggered by Cloud Scheduler (e.g. every 15 minutes).
 
 Auth model (NO KEY FILE):
   The Cloud Run job runs AS the service account
-  audit-ingest@crafty-student-509000-i5.iam.gserviceaccount.com. That SA has
+  audit-ingest@<project>.iam.gserviceaccount.com. That SA has
   domain-wide delegation for scope admin.reports.audit.readonly. To call the
   Reports API it must impersonate a Workspace admin (IMPERSONATE_ADMIN). We do
   that WITHOUT a key by having the SA self-sign a JWT via the IAM Credentials
@@ -16,9 +16,9 @@ Auth model (NO KEY FILE):
   roles/iam.serviceAccountTokenCreator on itself (granted in deploy.sh).
 
 Env vars (all set by deploy.sh):
-  GCP_PROJECT          e.g. crafty-student-509000-i5
-  RUNTIME_SA_EMAIL     audit-ingest@crafty-student-509000-i5.iam.gserviceaccount.com
-  IMPERSONATE_ADMIN    an admin to impersonate, e.g. srikanth@embeddedos.org
+  GCP_PROJECT          your GCP project id
+  RUNTIME_SA_EMAIL     audit-ingest@<project>.iam.gserviceaccount.com
+  IMPERSONATE_ADMIN    an admin to impersonate, e.g. reports-bot@example.com
   BQ_DATASET           default: audit
   BQ_EVENTS_TABLE      default: events
   BQ_CHECKPOINT_TABLE  default: checkpoints

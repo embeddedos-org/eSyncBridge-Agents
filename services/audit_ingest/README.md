@@ -1,46 +1,45 @@
-# EoS Audit Poller — deploy guide
+# Workspace audit poller: deploy guide
 
-Pulls Google Workspace audit logs (login, token, admin, saml, drive) into BigQuery
-on a 15-minute schedule, using the service account + domain-wide delegation already
-set up. No key file — keyless via IAM `signJwt`.
+Pulls Google Workspace audit logs (login, token, admin, saml, drive) into BigQuery on a 15-minute schedule.
+Keyless: the Cloud Run job runs as a service account that signs its own domain-wide-delegation JWT through the
+IAM Credentials API, so no JSON key file exists.
 
 **Files:** `main.py` (the poller), `requirements.txt`, `Dockerfile`, `deploy.sh`.
+Background and design: [docs/audit-ingest-spec.md](../../docs/audit-ingest-spec.md).
 
-**Already done in the console (nothing to redo):**
-- Admin SDK API enabled on project `crafty-student-509000-i5`.
-- Service account `audit-ingest@crafty-student-509000-i5.iam.gserviceaccount.com` (Client ID `110240415563685085344`), no key.
-- Domain-wide delegation for scope `admin.reports.audit.readonly`.
+## One-time console setup (per organization)
 
----
+1. Pick (or create) a GCP project and enable the **Admin SDK API**.
+2. Create a service account, e.g. `audit-ingest@<project>.iam.gserviceaccount.com`. Do **not** create a key.
+3. In the Google Admin console → Security → API controls → **Domain-wide delegation**, authorize the service
+   account's client ID for the scope `https://www.googleapis.com/auth/admin.reports.audit.readonly`.
+4. Choose the admin to impersonate. For least privilege, create a dedicated admin (e.g. `reports-bot@<your-domain>`)
+   whose role holds only the **Reports** privilege.
 
-## Fastest path — Cloud Shell (all in the browser)
+## Deploy (Cloud Shell or any machine with gcloud + bq)
 
-1. Open **Cloud Shell** (the `>_` terminal icon, top-right of the Cloud Console). It's already authenticated as you.
-2. Upload these files (Cloud Shell ⋮ menu → **Upload**), or `git clone` the repo and `cd services/audit_ingest`.
-3. Run:
-   ```bash
-   chmod +x deploy.sh
-   ./deploy.sh
-   ```
-   The script enables the needed APIs, creates the BigQuery `audit.events` + `audit.checkpoints` tables, grants the service account the two IAM roles it needs, builds + deploys the Cloud Run Job from source, wires the Cloud Scheduler trigger, and runs it once.
-4. Verify:
-   ```bash
-   bq query --nouse_legacy_sql \
-     'SELECT source, COUNT(*) c FROM `crafty-student-509000-i5.audit.events` GROUP BY source ORDER BY c DESC'
-   ```
+```bash
+cd services/audit_ingest
+PROJECT=<your-project-id> IMPERSONATE_ADMIN=reports-bot@<your-domain> ./deploy.sh
+```
 
-That's the entire deploy. From then on it runs every 15 minutes on its own.
+The script is idempotent. It enables the needed APIs, creates the BigQuery `audit.events` and
+`audit.checkpoints` tables, grants the service account the IAM roles it needs, deploys the Cloud Run Job from
+source, creates the Cloud Scheduler trigger and runs it once. Optional overrides: `REGION`, `RUNTIME_SA`, `JOB`,
+`SCHEDULE`, `DATASET`.
 
----
+Verify:
 
-## Choices baked in (change in `deploy.sh` top block)
-
-- **Impersonated admin:** `srikanth@embeddedos.org` (works today). For least privilege, create a `reports-bot@embeddedos.org` admin that holds only the **Reports** privilege and set `IMPERSONATE_ADMIN` to it.
-- **Datastore:** BigQuery (`audit` dataset) — the queryable store you originally wanted from BigQuery export, populated by the poller instead, with no edition upgrade.
-- **Schedule:** every 15 min (`*/15 * * * *`).
-- **Streams:** login, token, admin, saml, drive (env var `STREAMS`).
+```bash
+bq query --nouse_legacy_sql \
+  'SELECT source, COUNT(*) c FROM `<your-project-id>.audit.events` GROUP BY source ORDER BY c DESC'
+```
 
 ## Notes
-- First run per stream looks back `LOOKBACK_HOURS` (24h); after that it resumes from each stream's checkpoint minus a 10-min overlap, and dedups on `event_uid`.
-- Reports API data has mild latency (minutes, occasionally hours) — the overlap + dedup handle it.
-- To add alerting, query `audit.events` (e.g. new `token`/Grant to an un-allowlisted app) — this complements the Admin-console OAuth-grant alert rule already live.
+
+- The first run per stream looks back `LOOKBACK_HOURS` (24h). After that each stream resumes from its checkpoint
+  minus a 10-minute overlap, and rows are deduplicated on `event_uid`.
+- Reports API data can lag by minutes (occasionally hours); the overlap and dedup handle that.
+- Alerting is just queries on `audit.events`, e.g. a new `token` grant to an app that is not on your allow-list.
+- Cost: Cloud Run Jobs, Cloud Scheduler and BigQuery all have free usage tiers. Check the current limits for your
+  volume.

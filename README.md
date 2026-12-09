@@ -4,7 +4,8 @@ Open-source workplace interoperability: **keep conversations in sync across Slac
 Zoom Team Chat, Webex and Outlook**, and give your organization **AI agents** that work in every one of those places.
 Free to use, self-hostable, dual-licensed **Apache-2.0 OR MIT**.
 
-(Formerly `eos-agents`. GitHub redirects the old URL.)
+Anyone can use it: fork or clone, set the env vars for the platforms you use, and run it. Nothing in the code is
+tied to a specific organization. (Formerly `eos-agents`; the old GitHub URL redirects here.)
 
 ```
              Platforms                         eSyncBridge-Agents (one service)
@@ -58,10 +59,10 @@ curl -s -X POST https://<host>/sync/v1/bridges -H "Authorization: Bearer $SYNC_K
 | Method | Path | Auth | What it does |
 |---|---|---|---|
 | GET | `/healthz` | public | Health check |
-| GET | `/v1/connectors`, `/v1/tools` | `EOS_API_KEYS` | Agent connectors and tools |
-| POST | `/v1/tools/{name}` | `EOS_API_KEYS` | Call one tool |
-| POST | `/v1/chat` | `EOS_API_KEYS` | Ask the agent |
-| ANY | `/mcp` | `EOS_API_KEYS` | MCP server (Streamable HTTP) |
+| GET | `/v1/connectors`, `/v1/tools` | `AGENT_API_KEYS` | Agent connectors and tools |
+| POST | `/v1/tools/{name}` | `AGENT_API_KEYS` | Call one tool |
+| POST | `/v1/chat` | `AGENT_API_KEYS` | Ask the agent |
+| ANY | `/mcp` | `AGENT_API_KEYS` | MCP server (Streamable HTTP) |
 | POST | `/webhooks/google-chat`, `/webhooks/jira`, `/webhooks/salesforce` | platform-signed / shared secret | Agent bots and automations |
 | POST | `/sync/webhooks/{slack,teams,google_chat,zoom,webex,outlook}` | platform signature / token | SyncBridge inbound events |
 | GET/POST/PATCH/DELETE | `/sync/v1/bridges[/{id}]` | `SYNCBRIDGE_API_KEYS` | Manage channel mappings |
@@ -77,6 +78,8 @@ curl -s -X POST https://<host>/sync/v1/bridges -H "Authorization: Bearer $SYNC_K
   "env": { "GEMINI_API_KEY": "...", "JIRA_BASE_URL": "...", "JIRA_EMAIL": "...", "JIRA_API_TOKEN": "..." } } } }
 ```
 
+The assistant is exposed as the MCP tool `ask_agent` (`ask_eos_agent` remains as a deprecated alias).
+
 ## Deploy
 
 - **Self-host at $0** (any server, free-tier VM or home lab): `docker build -t esyncbridge-agents .` and run it with
@@ -87,7 +90,10 @@ curl -s -X POST https://<host>/sync/v1/bridges -H "Authorization: Bearer $SYNC_K
 ## Safety defaults
 
 - Secrets only in environment variables; `.env` is gitignored. Every connector and feature is off until configured.
-- Agent write tools stay off until `ALLOW_WRITE_TOOLS=true`. Salesforce is read-only SOQL. GitHub is limited to `GITHUB_ORG`.
+- Agent write tools stay off until `ALLOW_WRITE_TOOLS=true`. Salesforce is read-only SOQL. GitHub access is limited to the
+  required `GITHUB_ORG`. Set `ORG_NAME` (and optionally `AGENT_NAME` / `SYSTEM_PROMPT`) to brand the assistant.
+- Legacy env names from `eos-agents` (`EOS_API_KEYS`, `EOS_AGENT_URL`, `EOS_AGENT_API_KEY`) and the
+  `X-EoS-Webhook-Secret` header still work, so existing deployments keep running.
 - SyncBridge verifies every webhook (HMAC signatures, Google-signed tokens with exact issuer, Graph `clientState`),
   stores IDs only (never message bodies), escapes bridged text so it cannot trigger `@channel`/`@all`, and purges
   logs after `SYNCBRIDGE_RETENTION_DAYS`.

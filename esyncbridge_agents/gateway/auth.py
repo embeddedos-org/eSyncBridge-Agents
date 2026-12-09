@@ -1,7 +1,7 @@
 """API key auth for the gateway and the MCP endpoint.
 
 Clients send either `Authorization: Bearer <key>` or `X-API-Key: <key>`.
-Keys come from EOS_API_KEYS (comma-separated) so each team or integration can get its own key.
+Keys come from AGENT_API_KEYS (comma-separated; legacy EOS_API_KEYS also works) so each team or integration can get its own key.
 """
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ def require_api_key(
     x_api_key: str | None = Header(default=None),
 ) -> str:
     if not config.api_keys():
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Gateway has no API keys configured (EOS_API_KEYS)")
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Gateway has no API keys configured (AGENT_API_KEYS)")
     key = key_from_headers(authorization, x_api_key)
     if not is_valid_key(key):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or missing API key")

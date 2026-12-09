@@ -1,6 +1,7 @@
-# Render Blueprint: New -> Blueprint -> pick this repo. Secrets marked sync:false are asked for once.
+# Render Blueprint: New -> Blueprint -> pick this repo (or your fork). Secrets marked sync:false are asked for once.
+# `starter` is a paid plan; see docs/DESIGN.md#hosting-at-0 for free options.
 envVarGroups:
-  - name: eos-agent-shared
+  - name: esyncbridge-shared
     envVars:
       - key: GEMINI_API_KEY
         sync: false
@@ -8,19 +9,21 @@ envVarGroups:
         value: gemini-2.5-flash
       - key: ALLOW_WRITE_TOOLS
         value: "false"
+      - key: ORG_NAME              # shown in the assistant's default system prompt
+        sync: false
 
 services:
   # API gateway + MCP server + Google Chat / Jira / Salesforce webhooks
   - type: web
-    name: eos-agent-gateway
+    name: esyncbridge-gateway
     runtime: python
     plan: starter
     buildCommand: pip install .
     startCommand: uvicorn esyncbridge_agents.gateway.app:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /healthz
     envVars:
-      - fromGroup: eos-agent-shared
-      - key: EOS_API_KEYS          # comma-separated keys for /v1/* and /mcp
+      - fromGroup: esyncbridge-shared
+      - key: AGENT_API_KEYS        # comma-separated keys for /v1/* and /mcp
         generateValue: true
       - key: JIRA_BASE_URL         # optional connectors: leave blank to disable
         sync: false
@@ -40,6 +43,8 @@ services:
         generateValue: true
       - key: GITHUB_TOKEN
         sync: false
+      - key: GITHUB_ORG            # required with GITHUB_TOKEN: the only org the agent may access
+        sync: false
       - key: GOOGLE_CHAT_AUDIENCE
         sync: false
       # SyncBridge message sync at /sync (off until you set it to true and add connector secrets, see docs/SYNCBRIDGE.md)
@@ -52,13 +57,13 @@ services:
 
   # Slack bot (Socket Mode: outbound connection, no public URL)
   - type: worker
-    name: eos-agent-slack
+    name: esyncbridge-slack
     runtime: python
     plan: starter
     buildCommand: pip install .
     startCommand: python -m esyncbridge_agents.adapters.slack_bot
     envVars:
-      - fromGroup: eos-agent-shared
+      - fromGroup: esyncbridge-shared
       - key: SLACK_BOT_TOKEN
         sync: false
       - key: SLACK_APP_TOKEN
@@ -70,4 +75,6 @@ services:
       - key: JIRA_API_TOKEN
         sync: false
       - key: GITHUB_TOKEN
+        sync: false
+      - key: GITHUB_ORG
         sync: false
