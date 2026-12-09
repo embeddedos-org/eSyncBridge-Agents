@@ -1,0 +1,57 @@
+name: Live smoke
+
+# OPT-IN live checks against real services: runs scripts/live_smoke.py, which sends one tiny prompt to every
+# configured AI provider (this costs a few API tokens), checks a deployed gateway, and lists tools on MCP servers.
+# It never runs automatically: only a maintainer can start it, from Actions → "Live smoke" → "Run workflow".
+#
+# Configure only what you want checked; anything without credentials prints SKIP.
+#   Repository secrets: GEMINI_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENAI_COMPAT_BASE_URL,
+#                       OPENAI_COMPAT_API_KEY, SMOKE_GATEWAY_URL, SMOKE_API_KEY, MCP_SERVERS
+#   Repository variables (optional model overrides): GEMINI_MODEL, ANTHROPIC_MODEL, OPENAI_MODEL,
+#                       OPENAI_COMPAT_MODEL
+# OPENAI_COMPAT_BASE_URL must be reachable from GitHub's runners (not localhost). MCP servers whose headers_env
+# refers to other variables need those added to `env` below.
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "run" to confirm: this calls real AI providers and services and may cost money'
+        required: true
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-smoke
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    if: inputs.confirm == 'run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install --require-hashes -r requirements.lock -r requirements-build.lock && pip install --no-build-isolation --no-deps .
+      - name: Run live smoke checks
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+          OPENAI_COMPAT_BASE_URL: ${{ secrets.OPENAI_COMPAT_BASE_URL }}
+          OPENAI_COMPAT_API_KEY: ${{ secrets.OPENAI_COMPAT_API_KEY }}
+          OPENAI_COMPAT_MODEL: ${{ vars.OPENAI_COMPAT_MODEL }}
+          SMOKE_GATEWAY_URL: ${{ secrets.SMOKE_GATEWAY_URL }}
+          SMOKE_API_KEY: ${{ secrets.SMOKE_API_KEY }}
+          MCP_SERVERS: ${{ secrets.MCP_SERVERS }}
+        run: python scripts/live_smoke.py

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/embeddedos-org/eSyncBridge-Agents/security/advisories/new
+    about: Please report vulnerabilities privately through GitHub security advisories, never in a public issue.
+  - name: Code of conduct concern
+    url: https://github.com/embeddedos-org/eSyncBridge-Agents/blob/master/CODE_OF_CONDUCT.md
+    about: How to report conduct issues privately.

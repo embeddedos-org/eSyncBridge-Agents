@@ -5,6 +5,7 @@ Teams, Google Chat, Webex, Zoom Team Chat, Outlook mail and Gmail**, run **multi
 that answer in every one of those places, and plug in **any number of MCP servers**: their tools become available
 to your agents, your REST API and your own MCP endpoint.
 
+[![CI](https://github.com/embeddedos-org/eSyncBridge-Agents/actions/workflows/ci.yml/badge.svg)](https://github.com/embeddedos-org/eSyncBridge-Agents/actions/workflows/ci.yml)
 [![License: Apache-2.0 OR MIT](https://img.shields.io/badge/license-Apache--2.0%20OR%20MIT-blue)](#license)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 ![Self-hosted](https://img.shields.io/badge/hosting-self--hosted-green)
@@ -16,6 +17,10 @@ to your agents, your REST API and your own MCP endpoint.
 > infrastructure, with your own platform apps, and messages never pass through a vendor.
 
 Formerly `eos-agents`; the old GitHub URL redirects here.
+
+> **Status: beta.** Covered by an automated suite (unit, concurrency, migration and container tests on Python
+> 3.11–3.13, 90% coverage gate) with mocked platforms. Connectors have not all been validated against live traffic
+> yet (Zoom is experimental); please report what you find. See [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
@@ -34,6 +39,7 @@ Formerly `eos-agents`; the old GitHub URL redirects here.
 - [Deploy](#deploy)
 - [Security defaults](#security-defaults)
 - [Roadmap](#roadmap)
+- [Contributing](#contributing)
 - [License](#license)
 
 ## What you get
@@ -318,10 +324,24 @@ discovered on your external MCP servers (`<server>__<tool>`). `ask_eos_agent` re
 | A cloud provider's always-free VM | $0 within free limits | Free-tier terms change; check them yourself. |
 | Render (free web service) | $0 | Sleeps when idle; no disk, so use `SYNCBRIDGE_BRIDGES_JSON`. No free background worker for the Socket Mode bot. |
 | Render (`render.yaml`, `starter` plan) | paid | Always on. New → Blueprint → pick this repo or your fork. |
+| Several instances behind a load balancer | your infra | Set `DATABASE_URL=postgresql://...` on every instance (the image includes the driver; with pip use `esyncbridge-agents[postgres]`). Migrations run automatically and once. |
+
+Once a release is published, use the prebuilt image `ghcr.io/embeddedos-org/esyncbridge-agents:<version>` (amd64 and
+arm64, with SBOM and provenance) or `pip install esyncbridge-agents`.
+
+Production checklist:
+
+- HTTPS in front, and `FORWARDED_ALLOW_IPS` set to your proxy so per-IP rate limits see real clients.
+- Persistent storage: a volume at `/data` for SQLite (one instance), or PostgreSQL via `DATABASE_URL` (several
+  instances). Back it up.
+- `METRICS_ENABLED=true` plus `METRICS_TOKEN`, and scrape `/metrics` with Prometheus; alert on
+  `syncbridge_deliveries_total{status="failed"}` and `http_requests_total{status=~"5.."}`.
+- Tune `RATE_LIMIT_PER_MINUTE` to your AI budget. All settings: [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
 ## Security defaults
 
 - Secrets only in environment variables (`.env` is gitignored). Every connector and feature is off until configured.
+- Per-key rate limits on every route (strictest where the AI model is called), `429` with `Retry-After`.
 - Every webhook is verified; Google tokens must come from the **exact** expected signer, not just any `*.gserviceaccount.com` account.
 - Message bodies are not written to disk, except a failed delivery waiting in the retry queue (deleted on delivery or after `SYNCBRIDGE_RETRY_HOURS`; `SYNCBRIDGE_RETRY_QUEUE=false` disables it). Logs hold ids and statuses and are purged after `SYNCBRIDGE_RETENTION_DAYS`.
 - Bridged text is escaped so it cannot trigger `@channel` / `@all` on the destination.
@@ -347,10 +367,19 @@ GitHub's "Report a vulnerability".
 | Directory sync and cross-platform identity mapping | planned |
 | Edits, deletions, reactions and attachments | planned |
 | Human approval step for write actions | planned |
+| PostgreSQL backend for several instances, versioned schema migrations | done |
+| Per-key rate limiting, Prometheus metrics, `Retry-After` handling | done |
+| Durable node results in chat (survive restarts, any instance posts them) | done |
 | Local-model backend (any OpenAI-compatible server) | done |
 | Nodes: chat-controlled Claude Code / Codex / Gemini CLI on your machines | done |
 
 Details: [docs/DESIGN.md](docs/DESIGN.md#6-roadmap). Contributions are welcome.
+
+## Contributing
+
+Contributions are welcome: read [CONTRIBUTING.md](CONTRIBUTING.md) (setup and the checks CI runs) and the
+[Code of Conduct](CODE_OF_CONDUCT.md). Changes are recorded in [CHANGELOG.md](CHANGELOG.md). Report security issues
+privately as described in [SECURITY.md](SECURITY.md).
 
 ## License
 

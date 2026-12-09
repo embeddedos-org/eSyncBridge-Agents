@@ -28,8 +28,12 @@ services:
     name: esyncbridge-gateway
     runtime: python
     plan: starter
-    buildCommand: pip install .
-    startCommand: uvicorn esyncbridge_agents.gateway.app:app --host 0.0.0.0 --port $PORT
+    # Same hash-pinned dependencies as the Docker image (requirements.lock), including the build backend.
+    buildCommand: pip install --require-hashes -r requirements.lock -r requirements-build.lock && pip install --no-build-isolation --no-deps .
+    # Trust X-Forwarded-For only from private (proxy-network) addresses. Uvicorn then takes the right-most address
+    # that is not a proxy, i.e. the one Render's proxy saw, so a client can't choose its rate-limit bucket by sending
+    # its own X-Forwarded-For. (Never use '*': uvicorn would take the client-controlled left-most entry.)
+    startCommand: uvicorn esyncbridge_agents.gateway.app:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips '10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,127.0.0.1'
     healthCheckPath: /healthz
     envVars:
       - fromGroup: esyncbridge-shared

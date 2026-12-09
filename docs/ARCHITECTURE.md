@@ -33,11 +33,16 @@ Surfaces never call third-party APIs directly; they go through the core and the 
 3. Convert the platform's messages into `[(role, text)]` and call `ai.ask()`.
 4. Add tests in `tests/` that mock `ai.ask`. The `fake_ai` fixture already does this.
 
-## Scaling and hardening roadmap
+## Scaling and hardening
 
-- **Rate limiting** per API key, either in the gateway or at a proxy in front of it.
-- **Per-key scopes:** for example, a key that can only use read tools.
+Done: per-key rate limiting in the gateway (`esyncbridge_agents/ratelimit.py`, per process), scoped keys
+(`AGENT_SCOPED_KEYS`), Prometheus metrics (`/metrics`), `Retry-After`-aware delivery, and a PostgreSQL backend
+(`syncbridge/db.py`, `DATABASE_URL`) with versioned migrations so several instances can share state.
+
+Next:
+
+- **Global rate limits** shared across instances (today each process enforces its own).
+- **Read-only key scopes:** for example, a key that can only use read tools.
 - **Audit log** of tool calls (who, which tool, which arguments) to a database.
 - **Conversation memory** across platforms, keyed by user.
 - **Async job queue** for slow tools, replying later through each platform's API.
-- **More model providers:** add them behind `ai.ask` without changing any surface.

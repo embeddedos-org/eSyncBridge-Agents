@@ -183,11 +183,12 @@ class AgentBridge:
         return (f"Question from {author} on {platform_label}:\n"
                 f"<untrusted_message>\n{truncate(safe, 2000)}\n</untrusted_message>")
 
-    def answer(self, msg: CanonicalMessage, author: str, later: Callable[[str], None] | None = None) -> str:
+    def answer(self, msg: CanonicalMessage, author: str, later: Callable[[str], None] | None = None,
+               reply_to: dict | None = None) -> str:
         resolved = self.resolve(msg)
         agent, q = resolved if resolved else (DEFAULT_AGENT, "")
         if agent == NODE_AGENT:
-            return self.node_command(msg, q, later)
+            return self.node_command(msg, q, later, reply_to)
         if not q:
             word = self.trigger if agent == DEFAULT_AGENT else f"!{agent}"
             return f"Ask a question after {word}, for example: {word} what can you help with?"
@@ -200,7 +201,8 @@ class AgentBridge:
 
     # ---- nodes ---------------------------------------------------------------------------------------------------
 
-    def node_command(self, msg: CanonicalMessage, rest: str, later: Callable[[str], None] | None) -> str:
+    def node_command(self, msg: CanonicalMessage, rest: str, later: Callable[[str], None] | None,
+                     reply_to: dict | None = None) -> str:
         from esyncbridge_agents import nodes
 
         reg = nodes.registry()
@@ -228,12 +230,14 @@ class AgentBridge:
             if later is not None:
                 later(format_task_result(task))
 
+        durable = reply_to is not None and nodes.followup_handler() is not None
         try:
             task = reg.submit(name, runner, prompt, f"{msg.platform}:user:{msg.sender_id}",
-                              on_done=done if later else None)
+                              on_done=done if later and not durable else None,
+                              reply_to=reply_to if durable else None)
         except nodes.NodeError as e:
             return f"Could not queue the task: {e.detail}"
-        where = "I'll post the result here." if later else f"Task id: {task['id']}"
+        where = "I'll post the result here." if later or durable else f"Task id: {task['id']}"
         state = "" if node["online"] else " The node is offline right now; it runs when the node reconnects."
         return f"Queued on {name} ({task['runner']}), task {task['id'][:8]}. {where}{state}"
 

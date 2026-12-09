@@ -21,6 +21,7 @@ import requests
 
 from .. import config
 from ..models import CanonicalMessage, OutboundMessage, Platform
+from ..retry_after import retry_after_header
 from .base import (
     HTTP_TIMEOUT,
     Connector,
@@ -100,7 +101,10 @@ class SlackConnector(Connector):
         data = resp.json()
         if not data.get("ok"):
             err = data.get("error", "unknown")
-            raise DeliveryError(f"Slack error: {err}", retryable=err in ("ratelimited", "internal_error"))
+            # Slack normally rate-limits with HTTP 429 + Retry-After (handled by raise_for_response); honour the
+            # header here too in case an ok:false "ratelimited" body arrives with a non-error status.
+            raise DeliveryError(f"Slack error: {err}", retryable=err in ("ratelimited", "internal_error"),
+                                retry_after=retry_after_header(resp) if err == "ratelimited" else None)
         return data["ts"]
 
 

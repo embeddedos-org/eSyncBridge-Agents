@@ -1,0 +1,89 @@
+name: Bug report
+description: Something in eSyncBridge-Agents does not work as documented.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. **Security vulnerabilities must not be reported here**; use
+        [private vulnerability reporting](https://github.com/embeddedos-org/eSyncBridge-Agents/security/advisories/new).
+        Remove API keys, tokens, webhook secrets, message contents and personal data from everything you paste.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - SyncBridge (message sync between platforms)
+        - Agents / AI providers
+        - API gateway (/v1/*)
+        - MCP server or MCP client
+        - Connectors (Jira, Salesforce, GitHub)
+        - Slack / Google Chat bot adapters
+        - Nodes (esyncbridge-node)
+        - Audit ingest service
+        - Docker image / deployment
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: platforms
+    attributes:
+      label: Platforms or providers involved
+      description: For example "Slack → Teams", "Gmail", "Claude", "Ollama".
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Minimal steps, including the relevant (redacted) configuration such as bridge or agent JSON.
+      placeholder: |
+        1. Set ...
+        2. Send ...
+        3. See ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log output (redacted)
+      description: Paste logs or tracebacks. They are rendered as code, so no backticks are needed.
+      render: shell
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: Release version, image tag, or `git rev-parse --short HEAD`.
+    validations:
+      required: true
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: How do you run it?
+      options:
+        - Docker image
+        - pip install / source checkout
+        - Render
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: python
+    attributes:
+      label: Python version (if not using Docker)
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true
+        - label: I removed secrets, tokens and message contents from this report.
+          required: true

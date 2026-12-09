@@ -14,6 +14,7 @@ Exit code: 0 if nothing failed (skips are fine), 1 otherwise. Prints no secrets.
 from __future__ import annotations
 
 import os
+import re
 import sys
 import time
 
@@ -21,6 +22,15 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 PROMPT = [("user", "Reply with exactly the word: pong")]
 results: list[tuple[str, str, str]] = []
+
+
+_URL = re.compile(r"[a-z][a-z0-9+.-]*://[^\s'\"]+", re.IGNORECASE)
+_HOST = re.compile(r"host='[^']*'|\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?\b", re.IGNORECASE)
+
+
+def describe(e: BaseException) -> str:
+    """Error type and message with URLs and hostnames removed: secret endpoints must not reach CI logs."""
+    return f"{type(e).__name__}: {_HOST.sub('<host>', _URL.sub('<url>', str(e)))[:200]}"
 
 
 def record(name: str, status: str, detail: str = "") -> None:
@@ -43,7 +53,7 @@ def check_providers() -> None:
             record(f"provider:{name}", "PASS" if ok else "FAIL",
                    f"model={p.default_model()} {time.monotonic() - start:.1f}s reply={reply[:60]!r}")
         except Exception as e:  # noqa: BLE001 - report every failure
-            record(f"provider:{name}", "FAIL", f"{type(e).__name__}: {str(e)[:200]}")
+            record(f"provider:{name}", "FAIL", describe(e))
 
 
 def check_gateway() -> None:
@@ -63,7 +73,7 @@ def check_gateway() -> None:
         record("gateway", "PASS" if ok else "FAIL",
                f"healthz={health.status_code} agents={agents.status_code} chat={chat.status_code}")
     except Exception as e:  # noqa: BLE001
-        record("gateway", "FAIL", f"{type(e).__name__}: {str(e)[:200]}")
+        record("gateway", "FAIL", describe(e))
 
 
 def check_mcp() -> None:
@@ -78,7 +88,7 @@ def check_mcp() -> None:
             n = len(server.get("tools") or [])
             record(f"mcp:{server['name']}", "PASS" if n else "FAIL", f"tools={n}")
     except Exception as e:  # noqa: BLE001
-        record("mcp", "FAIL", f"{type(e).__name__}: {str(e)[:200]}")
+        record("mcp", "FAIL", describe(e))
 
 
 def main() -> int:

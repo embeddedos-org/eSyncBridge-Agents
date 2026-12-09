@@ -77,6 +77,7 @@ def create_app(store: Store | None = None, connectors: dict[Platform, Connector]
     connectors = connectors if connectors is not None else default_connectors()
     agent = agent if agent is not None else AgentBridge.from_env()
     engine = engine or SyncEngine(store, connectors, agent)
+    engine.register_followups()  # post node results that finished elsewhere or before a restart
     seed = config.env_json("SYNCBRIDGE_BRIDGES_JSON")
     if seed:
         try:

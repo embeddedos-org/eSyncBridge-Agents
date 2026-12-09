@@ -4,6 +4,7 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+  workflow_call:  # release.yml runs exactly these checks before publishing
 
 permissions:
   contents: read
@@ -15,8 +16,10 @@ jobs:
       matrix:
         python-version: ["3.11", "3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
       - run: pip install -e ".[dev]"
@@ -24,31 +27,65 @@ jobs:
       - run: mypy
       - run: pytest -q --cov=esyncbridge_agents --cov=syncbridge --cov-report=term-missing --cov-fail-under=90
 
+  postgres:
+    # The PostgreSQL backend (DATABASE_URL) is tested against a real server; the sqlite-only `test` job skips it.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: esb
+          POSTGRES_PASSWORD: esb
+          POSTGRES_DB: esb_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U esb -d esb_test" --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      TEST_DATABASE_URL: postgresql://esb:esb@localhost:5432/esb_test
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      # Exactly the dependency versions the Docker image ships (hash-checked), so tests run against the lock.
+      - run: pip install --require-hashes -r requirements.lock -r requirements-build.lock
+      - run: pip install --no-build-isolation --no-deps -e . && pip install pytest pytest-cov httpx
+      - run: pytest -q -rs
+
   security:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: pip install pip-audit
       - name: Known-vulnerability scan of dependencies
         run: |
           pip-audit .
+          pip-audit -r requirements.lock --require-hashes
+          pip-audit -r requirements-build.lock --require-hashes
           pip-audit -r services/audit_ingest/requirements.txt
 
   docker:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - run: docker build -t esyncbridge-agents:ci .
       - name: Start the image and check it serves requests
         run: |
           docker run -d --name esb -p 8000:8000 -e AGENT_API_KEYS=ci-key esyncbridge-agents:ci
-          for i in $(seq 1 30); do curl -fsS localhost:8000/healthz && break; sleep 1; done
+          for _ in $(seq 1 30); do curl -fsS localhost:8000/healthz && break; sleep 1; done
           curl -fsS localhost:8000/healthz
           test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer ci-key' localhost:8000/v1/agents)" = 200
           test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8000/v1/agents)" = 401
           docker exec esb test -w /data
+          docker exec esb python -c "import psycopg, psycopg_pool"  # image can use DATABASE_URL
       - if: always()
         run: docker logs esb || true

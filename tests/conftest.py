@@ -6,8 +6,19 @@ import pytest
 for var in list(os.environ):
     if var.startswith(("JIRA_", "SF_", "GITHUB_", "SLACK_", "GEMINI_", "GOOGLE_CHAT_", "EOS_", "ALLOW_WRITE",
                        "SYNC_", "SYNCBRIDGE_", "WEBEX_", "ZOOM_", "MS_", "TEAMS_", "OUTLOOK_", "AGENT", "ORG_NAME",
-                       "SYSTEM_PROMPT", "ANTHROPIC_", "OPENAI_", "AI_PROVIDER", "MCP_", "NODE")):
-        os.environ.pop(var)
+                       "SYSTEM_PROMPT", "ANTHROPIC_", "OPENAI_", "AI_PROVIDER", "MCP_", "NODE", "DATABASE_",
+                       "SQLITE_", "RATE_LIMIT_", "METRICS_", "GMAIL_")):
+        os.environ.pop(var)  # TEST_DATABASE_URL is kept on purpose: it opts in to the PostgreSQL tests
+
+
+@pytest.fixture(autouse=True)
+def _no_followup_handler_leak():
+    """The durable node follow-up handler is process-wide; never let one test's engine post for another test."""
+    from esyncbridge_agents import nodes
+
+    nodes.set_followup_handler(None)
+    yield
+    nodes.set_followup_handler(None)
 
 API_KEY = "test-key-123"
 

@@ -33,6 +33,12 @@ def key_from_headers(authorization: str | None, x_api_key: str | None) -> str | 
     return None
 
 
+def bearer_matches(authorization: str | None, expected: str) -> bool:
+    """`Authorization: Bearer <expected>`, compared in constant time."""
+    provided = key_from_headers(authorization, None)
+    return bool(provided and expected) and _equals(provided or "", expected)
+
+
 def is_valid_key(key: str | None) -> bool:
     if not key:
         return False

@@ -1,0 +1,221 @@
+name: Release
+
+# Push a tag like v1.2.3 (matching the version in pyproject.toml) to publish:
+#   PyPI (Trusted Publishing), ghcr.io/embeddedos-org/esyncbridge-agents (amd64 + arm64, provenance + SBOM),
+#   and a GitHub Release with notes from CHANGELOG.md.
+# Tags with a pre-release suffix (v1.2.3-rc.1) publish too, but do not move the image's `latest` tag and are
+# marked as pre-releases on GitHub.
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/embeddedos-org/esyncbridge-agents
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml  # same lint, type, test, postgres, security and docker checks as every push
+
+  verify:
+    name: Verify tag, version and changelog
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Tagged commit is on master
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/master
+      - name: Tag matches the package version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          pip install packaging
+          python - <<'PY'
+          import os, re, sys, tomllib
+          from packaging.version import Version
+
+          tag = os.environ["TAG"].removeprefix("v")
+          with open("pyproject.toml", "rb") as f:
+              found = {"pyproject.toml": tomllib.load(f)["project"]["version"]}
+          for path in ("esyncbridge_agents/__init__.py", "syncbridge/__init__.py"):
+              m = re.search(r'^__version__\s*=\s*"([^"]+)"', open(path).read(), re.M)
+              found[path] = m.group(1) if m else "<missing>"
+          bad = {p: v for p, v in found.items() if v == "<missing>" or Version(v) != Version(tag)}
+          for p, v in found.items():
+              print(f"{p}: {v}")
+          if bad:
+              sys.exit(f"::error::tag v{tag} does not match: {bad}")
+          PY
+      - name: Extract release notes from CHANGELOG.md
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          heading=$(grep -m1 -F "## [$version]" CHANGELOG.md || true)
+          if [ -z "$heading" ]; then echo "::error::CHANGELOG.md has no '## [$version]' section"; exit 1; fi
+          if echo "$heading" | grep -qiE 'TBD|unreleased'; then
+            echo "::error::Set the release date in CHANGELOG.md: '$heading'"; exit 1
+          fi
+          awk -v h="## [$version]" '
+            index($0, h) == 1 { found = 1; next }
+            found && /^## \[/ { exit }
+            found && !/^\[[^]]+\]: https?:/ { print }
+          ' CHANGELOG.md > release-notes.md
+          if ! grep -q '[^[:space:]]' release-notes.md; then
+            echo "::error::The '## [$version]' section in CHANGELOG.md is empty"; exit 1
+          fi
+          cat release-notes.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: release-notes.md
+          if-no-files-found: error
+
+  build:
+    name: Build sdist and wheel
+    needs: [verify]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install build twine
+      - run: python -m build
+      - run: twine check --strict dist/*
+      - name: Wheel installs and imports
+        run: |
+          python -m venv /tmp/wheeltest
+          /tmp/wheeltest/bin/pip install dist/*.whl
+          cd /tmp && /tmp/wheeltest/bin/python -c "import esyncbridge_agents.gateway.app, syncbridge.app"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish-pypi:
+    name: Publish to PyPI
+    needs: [ci, build]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/esyncbridge-agents/
+    permissions:
+      id-token: write  # Trusted Publishing (OIDC); no API token is stored in the repository
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  image:
+    name: Publish container image
+    needs: [ci, verify]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - name: Build the amd64 image for a smoke test
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: esyncbridge-agents:release-test
+          build-args: |
+            VERSION=${{ github.ref_name }}
+            REVISION=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Smoke test (serves requests, auth works, HEALTHCHECK reports healthy)
+        run: |
+          docker run -d --name esb -p 8000:8000 -e AGENT_API_KEYS=ci-key esyncbridge-agents:release-test
+          for _ in $(seq 1 30); do curl -fsS localhost:8000/healthz && break; sleep 1; done
+          curl -fsS localhost:8000/healthz
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer ci-key' localhost:8000/v1/agents)" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8000/v1/agents)" = 401
+          docker exec esb test -w /data
+          for _ in $(seq 1 30); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' esb)
+            [ "$status" = healthy ] && break
+            sleep 3
+          done
+          echo "health: $status"
+          test "$status" = healthy
+      - if: always()
+        run: docker logs esb || true
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          flavor: latest=false
+          tags: |
+            type=semver,pattern={{version}}
+            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
+      - name: Build and push (amd64 + arm64, provenance + SBOM)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
+          build-args: |
+            VERSION=${{ steps.meta.outputs.version }}
+            REVISION=${{ github.sha }}
+          provenance: mode=max
+          sbom: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  github-release:
+    name: Create GitHub Release
+    needs: [publish-pypi, image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-notes
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          prerelease=""
+          case "$TAG" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "$TAG" dist/* --verify-tag --title "$TAG" --notes-file release-notes.md $prerelease

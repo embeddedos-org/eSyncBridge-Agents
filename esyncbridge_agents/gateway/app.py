@@ -2,6 +2,7 @@
 
 One HTTPS service that fronts everything:
   GET  /healthz                    liveness (no auth)
+  GET  /metrics                    Prometheus metrics, if METRICS_ENABLED       (METRICS_TOKEN, if set)
   GET  /v1/connectors              which third-party systems are connected      (API key)
   GET  /v1/tools                   tools the agent can use                      (API key or scoped key)
   GET  /v1/agents                  named agents (AGENTS_JSON)                   (API key or scoped key)
@@ -15,25 +16,34 @@ One HTTPS service that fronts everything:
   *    /mcp                        MCP server, Streamable HTTP                  (API key)
   *    /sync/...                   SyncBridge message sync, if SYNCBRIDGE_ENABLED (see syncbridge/app.py)
 
+Every route except /healthz and /metrics is rate limited per API key (or per client IP without one); see
+ratelimit.py and gateway/middleware.py.
+
 Run locally:  uvicorn esyncbridge_agents.gateway.app:app --reload
 """
 from __future__ import annotations
 
 import contextlib
 import logging
+import platform
 import threading
 from typing import Any, Literal
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Response
 from pydantic import BaseModel, Field
 
-from .. import __version__, agents, config, mcp_client, nodes, tools
+from .. import __version__, agents, config, mcp_client, metrics, nodes, providers, tools
 from ..adapters import google_chat, jira_webhook, salesforce_webhook
 from ..mcp_server import build_server, http_app
-from .auth import ApiKeyASGIMiddleware, Caller, Principal, require_api_key
+from ..ratelimit import RateLimits
+from .auth import ApiKeyASGIMiddleware, Caller, Principal, bearer_matches, require_api_key
+from .middleware import GatewayMiddleware
 
 logging.basicConfig(level=config.env("LOG_LEVEL", "INFO"))
 log = logging.getLogger("esyncbridge_agents.gateway")
+
+
+AI_REQUESTS = ("ai_requests_total", "AI model calls made through POST /v1/chat, by provider and outcome.")
 
 
 class Message(BaseModel):
@@ -91,10 +101,25 @@ def create_app() -> FastAPI:
             stop.set()
 
     app = FastAPI(title="eSyncBridge-Agents Gateway", version=__version__, lifespan=lifespan)
+    app.state.rate_limits = RateLimits.from_env()
+    app.add_middleware(GatewayMiddleware, gateway=app, limits=app.state.rate_limits)
+    metrics.set_gauge("process_start_time_seconds", "Start time of the process since unix epoch in seconds.",
+                      metrics.PROCESS_START)
+    metrics.set_gauge("esyncbridge_build_info", "Build information; the value is always 1.", 1,
+                      version=__version__, python=platform.python_version())
 
     @app.get("/healthz")
     def healthz() -> dict:
         return {"ok": True, "version": __version__}
+
+    @app.get("/metrics", include_in_schema=False)
+    def prometheus_metrics(authorization: str | None = Header(default=None)) -> Response:
+        if not config.env_bool("METRICS_ENABLED"):  # 404, the same as a route that does not exist
+            raise HTTPException(404, "Not Found")
+        token = config.env("METRICS_TOKEN")
+        if token and not bearer_matches(authorization, token):
+            raise HTTPException(401, "Invalid or missing metrics token", headers={"WWW-Authenticate": "Bearer"})
+        return Response(metrics.render(), media_type=metrics.CONTENT_TYPE)
 
     @app.get("/v1/connectors", dependencies=[Depends(require_api_key)])
     def list_connectors() -> list[dict]:
@@ -147,11 +172,14 @@ def create_app() -> FastAPI:
         if req.system_prompt and not who.full:  # a scoped key gets the agent as configured
             raise HTTPException(403, "Scoped keys cannot override the system prompt")
         turns = [("model" if m.role != "user" else "user", m.content) for m in req.messages]
+        provider = providers.resolve_name(agent.provider)
         try:
             reply = agents.ask(agent.name, turns, use_tools=req.use_tools, system_prompt=req.system_prompt)
         except Exception as e:
             log.exception("Chat failed")
+            metrics.inc(*AI_REQUESTS, provider=provider, outcome="error")
             raise HTTPException(502, f"AI call failed: {e}") from e
+        metrics.inc(*AI_REQUESTS, provider=provider, outcome="ok")
         return ChatResponse(reply=reply, model=agent.resolved_model() or "", agent=agent.name)
 
     if nodes.enabled():

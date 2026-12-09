@@ -11,6 +11,7 @@ import requests
 
 from .. import config
 from ..models import CanonicalMessage, OutboundMessage, Platform
+from ..retry_after import retry_after_header
 
 HTTP_TIMEOUT = 15
 
@@ -20,11 +21,13 @@ class VerificationError(Exception):
 
 
 class DeliveryError(Exception):
-    """Outbound send failed. `retryable` tells the engine whether to try again."""
+    """Outbound send failed. `retryable` tells the engine whether to try again; `retry_after` (seconds), when the
+    platform sent a Retry-After hint, tells it how long to wait first."""
 
-    def __init__(self, message: str, retryable: bool = True):
+    def __init__(self, message: str, retryable: bool = True, retry_after: float | None = None):
         super().__init__(message)
         self.retryable = retryable
+        self.retry_after = retry_after
 
 
 @dataclass
@@ -100,10 +103,17 @@ def check_timestamp(ts: str | None, max_skew: int = 300) -> None:
 
 
 def raise_for_response(resp: requests.Response, what: str) -> None:
-    if resp.status_code < 400:
+    """Raise DeliveryError for HTTP >= 400. 429, 5xx and Google's 403 rate-limit errors are retryable; 429 and 503
+    carry the Retry-After hint (delta-seconds or HTTP-date, clamped) when the platform sent one."""
+    status = resp.status_code
+    if status < 400:
         return
-    retryable = resp.status_code == 429 or resp.status_code >= 500
-    raise DeliveryError(f"{what} failed: HTTP {resp.status_code} {resp.text[:200]}", retryable=retryable)
+    text = resp.text or ""
+    # Gmail and other Google APIs report quota throttling as 403 rateLimitExceeded / userRateLimitExceeded.
+    google_throttle = status == 403 and "ratelimitexceeded" in text.lower()
+    retryable = status == 429 or status >= 500 or google_throttle
+    retry_after = retry_after_header(resp) if status in (429, 503) else None
+    raise DeliveryError(f"{what} failed: HTTP {status} {text[:200]}", retryable=retryable, retry_after=retry_after)
 
 
 def truncate(text: str, limit: int | None = None) -> str:
