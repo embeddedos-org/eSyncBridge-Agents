@@ -29,6 +29,7 @@ import logging
 import os
 import sqlite3
 import threading
+import time
 import zlib
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
@@ -280,12 +281,32 @@ class SqliteDatabase(Database):
     def __init__(self, path: str):
         self.path = path
         self._lock = threading.RLock()
-        self._conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None,
-                                     timeout=_env_float("SQLITE_BUSY_TIMEOUT", 30))
+        busy_timeout = _env_float("SQLITE_BUSY_TIMEOUT", 30)
+        self._conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None, timeout=busy_timeout)
         self._conn.execute("PRAGMA foreign_keys = ON")
         if path != ":memory:":
-            self._conn.execute("PRAGMA journal_mode = WAL")
+            self._enable_wal(busy_timeout)
         self._ex = _SqliteExecutor(self._conn)
+
+    def _enable_wal(self, busy_timeout: float) -> None:
+        """Switch the file to WAL mode, retrying while another connection holds the lock.
+
+        Changing the journal mode needs an exclusive lock, and SQLite may report SQLITE_BUSY for it straight away
+        instead of calling the busy handler (when several processes or stores open a new file at once). Retry
+        until the busy timeout runs out, like every other statement gets to wait.
+        """
+        deadline = time.monotonic() + busy_timeout
+        delay = 0.005
+        while True:
+            try:
+                self._conn.execute("PRAGMA journal_mode = WAL")
+                return
+            except sqlite3.OperationalError as e:
+                busy = getattr(e, "sqlite_errorcode", None) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+                if not busy or time.monotonic() >= deadline:
+                    raise
+            time.sleep(delay)
+            delay = min(delay * 2, 0.1)
 
     @contextmanager
     def _executor(self) -> Iterator[Executor]:

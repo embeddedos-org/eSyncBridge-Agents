@@ -310,3 +310,60 @@ def test_queue_limit_holds_under_concurrent_submits(registries, monkeypatch):
         return ok
 
     assert sum(race([lambda: submit_many(a), lambda: submit_many(b)])) == 5
+
+
+# ---- SQLite: switching a new file to WAL while other connections hold the lock -----------------------------------
+
+class _BusyOnWal:
+    """Wraps a real sqlite3 connection; the first `busy` WAL pragmas fail the way a racing opener makes them fail."""
+
+    def __init__(self, conn, busy: int, code: int = sqlite3.SQLITE_BUSY):
+        self._conn, self.busy, self.code, self.wal_attempts = conn, busy, code, 0
+
+    def execute(self, sql, *args):
+        if sql.startswith("PRAGMA journal_mode"):
+            self.wal_attempts += 1
+            if self.wal_attempts <= self.busy:
+                err = sqlite3.OperationalError("database is locked")
+                err.sqlite_errorcode = self.code
+                raise err
+        return self._conn.execute(sql, *args)
+
+    def __getattr__(self, name):
+        return getattr(self._conn, name)
+
+
+def _patch_connect(monkeypatch, **kw) -> list:
+    made: list = []
+    real = sqlite3.connect
+
+    def fake(*a, **k):
+        made.append(_BusyOnWal(real(*a, **k), **kw))
+        return made[-1]
+
+    monkeypatch.setattr(db.sqlite3, "connect", fake)
+    return made
+
+
+def test_sqlite_wal_switch_waits_out_a_busy_lock(tmp_path, monkeypatch):
+    made = _patch_connect(monkeypatch, busy=3)
+    database = db.SqliteDatabase(str(tmp_path / "w.db"))
+    try:
+        assert made[0].wal_attempts == 4
+        assert database.query("PRAGMA journal_mode")[0]["journal_mode"] == "wal"
+    finally:
+        database.close()
+
+
+def test_sqlite_wal_switch_gives_up_after_the_busy_timeout(tmp_path, monkeypatch):
+    monkeypatch.setenv("SQLITE_BUSY_TIMEOUT", "0.05")
+    _patch_connect(monkeypatch, busy=10_000)
+    with pytest.raises(sqlite3.OperationalError, match="locked"):
+        db.SqliteDatabase(str(tmp_path / "w.db"))
+
+
+def test_sqlite_wal_switch_does_not_retry_other_errors(tmp_path, monkeypatch):
+    made = _patch_connect(monkeypatch, busy=1, code=sqlite3.SQLITE_IOERR)
+    with pytest.raises(sqlite3.OperationalError):
+        db.SqliteDatabase(str(tmp_path / "w.db"))
+    assert made[0].wal_attempts == 1
