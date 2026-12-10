@@ -6,7 +6,7 @@
 # For several replicas set DATABASE_URL=postgresql://... instead (the driver is included in the image).
 # Dependencies come from requirements.lock (exact versions + sha256 hashes); regenerate it when pyproject.toml changes:
 #   uv pip compile pyproject.toml --extra postgres --universal --generate-hashes -o requirements.lock --python-version 3.12
-FROM python:3.12-slim
+FROM python:3.13-slim
 
 ARG VERSION=dev
 ARG REVISION=unknown
