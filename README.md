@@ -1,9 +1,9 @@
 # eSyncBridge-Agents
 
-**Free, open-source, self-hosted chat interoperability.** Keep conversations in sync across **Slack, Microsoft
-Teams, Google Chat, Webex, Zoom Team Chat, Outlook mail and Gmail**, run **multiple AI agents** (HR, support, engineering, …)
-that answer in every one of those places, and plug in **any number of MCP servers**: their tools become available
-to your agents, your REST API and your own MCP endpoint.
+**Open-source, self-hosted chat interoperability with AI agents.** Keep conversations in sync across **Slack,
+Microsoft Teams, Google Chat, Webex, Zoom Team Chat (experimental), Outlook mail and Gmail**, run **multiple AI
+agents** (HR, support, engineering, …) that answer in those places, and plug in **external MCP servers**: their
+tools become available to your agents, your REST API and this service's own MCP endpoint.
 
 [![CI](https://github.com/embeddedos-org/eSyncBridge-Agents/actions/workflows/ci.yml/badge.svg)](https://github.com/embeddedos-org/eSyncBridge-Agents/actions/workflows/ci.yml)
 [![License: Apache-2.0 OR MIT](https://img.shields.io/badge/license-Apache--2.0%20OR%20MIT-blue)](#license)
@@ -12,15 +12,18 @@ to your agents, your REST API and your own MCP endpoint.
 ![Cost](https://img.shields.io/badge/license%20cost-%240-brightgreen)
 
 > Many organizations end up on two or three chat platforms at once (after a merger, with partners, or because
-> different teams chose different tools). Commercial bridges exist, but they are paid, hosted by a third party,
-> and usually sold per seat or by quote. eSyncBridge-Agents is the open-source option: run it on your own
-> infrastructure, with your own platform apps, and messages never pass through a vendor.
+> different teams chose different tools). Hosted bridge services exist; eSyncBridge-Agents is an open-source
+> option you run on your own infrastructure, with your own platform apps, so bridged messages do not pass through
+> a third-party bridge service.
 
 Formerly `eos-agents`; the old GitHub URL redirects here.
 
-> **Status: beta.** Covered by an automated suite (unit, concurrency, migration and container tests on Python
-> 3.11–3.13, 90% coverage gate) with mocked platforms. Connectors have not all been validated against live traffic
-> yet (Zoom is experimental); please report what you find. See [CHANGELOG.md](CHANGELOG.md).
+> **Status: beta, not yet released.** Version `0.1.0` is defined in `pyproject.toml` but no release or tag has been
+> published yet (see [CHANGELOG.md](CHANGELOG.md)). CI runs ruff, mypy and pytest on Python 3.11–3.13 with a 90%
+> coverage gate, PostgreSQL integration tests, `pip-audit` and a Docker build-and-run smoke test
+> ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). The `tests/` directory holds about 500 test functions
+> across 26 files, using mocked platforms. Connectors have not all been validated against live traffic yet, and
+> the Zoom connector is experimental; please report what you find.
 
 ---
 
@@ -28,7 +31,8 @@ Formerly `eos-agents`; the old GitHub URL redirects here.
 
 - [What you get](#what-you-get)
 - [Platform support matrix](#platform-support-matrix)
-- [How it compares](#how-it-compares)
+- [Choosing a bridge](#choosing-a-bridge)
+- [Where it fits in EoS](#where-it-fits-in-eos)
 - [Agents and MCP servers](#agents-and-mcp-servers)
 - [AI providers: Gemini, Claude, ChatGPT, local models](#ai-providers-gemini-claude-chatgpt-local-models)
 - [Nodes: control coding agents on your machines from chat](#nodes-control-coding-agents-on-your-machines-from-chat)
@@ -39,6 +43,8 @@ Formerly `eos-agents`; the old GitHub URL redirects here.
 - [Deploy](#deploy)
 - [Security defaults](#security-defaults)
 - [Roadmap](#roadmap)
+- [Repository layout](#repository-layout)
+- [Documentation](#documentation)
 - [Contributing](#contributing)
 - [License](#license)
 
@@ -50,7 +56,9 @@ Formerly `eos-agents`; the old GitHub URL redirects here.
 | **Agents** | `esyncbridge_agents/` | **Multiple named agents**, each with its own prompt, tool allow-list and **AI provider** (Gemini, Claude, ChatGPT or a local OpenAI-compatible model). Tools come from built-in connectors (Jira, Salesforce, GitHub) and from **external MCP servers**. Exposed as Slack and Google Chat bots, a REST gateway and an MCP server; answer `!ask` / `!<agent>` inside bridged channels. **Nodes** let allowed users send prompts from chat to Claude Code, Codex CLI or Gemini CLI on your own machines. |
 | **Audit ingest** | `services/audit_ingest/` | Optional Google Workspace audit-log poller (Admin SDK Reports API to BigQuery). |
 
-Everything runs as **one container**. Every platform, connector and feature is **off until you configure it**.
+The gateway, agents and SyncBridge run as **one container** (`Dockerfile`); the audit-log poller is a separate,
+optional job with its own `Dockerfile` and deploy script. Every platform, connector and feature is **off until you
+configure it**.
 
 ## Platform support matrix
 
@@ -73,40 +81,27 @@ message id; Bot Framework outbound is on the roadmap. ⁴ Message previews are o
 recipient allow-list, and every outgoing email carries `X-SyncBridge: 1` so mail SyncBridge sent is never bridged
 again. That makes Outlook ↔ Gmail ↔ chat bridges loop-free. Full setup and limits: **[docs/SYNCBRIDGE.md](docs/SYNCBRIDGE.md)**.
 
-## How it compares
+## Choosing a bridge
 
-A summary; sources, verification status and more detail are in **[docs/COMPARISON.md](docs/COMPARISON.md)**.
-Vendor products change often, so check each vendor's site before you decide.
+Hosted commercial bridges and building your own integration are the usual alternatives. A comparison with named
+products, with sources and how each point was checked, is in **[docs/COMPARISON.md](docs/COMPARISON.md)**; vendor
+products change often, so check each vendor's own site before you decide.
 
-| | **eSyncBridge-Agents** | **SyncRivo** | **Mio** | **Conclude Connect** | **Convly** | **Build it yourself** |
-|---|---|---|---|---|---|---|
-| Type | Open source | Commercial SaaS ᵃ | Commercial | Commercial | Commercial | Your own code |
-| Source code | ✅ public | ❌ | ❌ | ❌ | ❌ | ✅ yours |
-| Self-host | ✅ one container | ❌ (US hosting on Google Cloud ᵃ) | — | — | — | ✅ |
-| License cost | **$0** | Enterprise, custom quote; no free tier ᵃ | — | — | — | $0, plus your time |
-| Platforms | Slack, Teams, Google Chat, Webex, Zoom (exp.), Outlook mail, Gmail | Slack, Teams, Google Chat, Zoom Team Chat, Webex ᵃ | Includes Google Chat ↔ Slack ᵇ | Slack ↔ Teams (inferred) ᶜ | Slack ↔ Google Chat ᵈ | Whatever you build |
-| Who holds your messages in transit | Your server only | Vendor | Vendor | Vendor | Vendor | You |
-| Message bodies stored | Never (retry queue only, opt-out) | — | — | — | — | Your choice |
-| Multiple AI agents built in | ✅ | — | — | — | — | ❌ |
-| MCP server (expose tools) | ✅ | — | — | — | — | ❌ |
-| MCP client (use other MCP servers' tools) | ✅ | — | — | — | — | ❌ |
-| Compliance paperwork (BAA, attestations) | ❌ (you run it; your controls apply) | HIPAA BAA available ᵃ | — | — | — | ❌ |
-| Vendor support / SLA | Community | ✅ customer success contact ᵃ | — | — | — | ❌ |
-| Edits, files, reactions sync | ❌ not yet | — | — | — | — | Up to you |
+- **eSyncBridge-Agents:** you want no license fee, full control of the data path, source you can audit and
+  change, and AI agents in the same service. You are fine running a small service yourself. There is no vendor
+  support, SLA or compliance paperwork; your own controls apply.
+- **A commercial bridge:** you need edits/files/reactions sync today (not supported here yet), vendor support,
+  an SLA, or compliance documents, and you have the budget.
+- **Build it yourself:** you need one narrow flow. Starting from this repo may be faster than starting from
+  scratch, because webhook verification, dedup, loop prevention and thread mapping are already implemented and
+  tested.
 
-— = not verified for this table (see docs/COMPARISON.md and the vendor's site).
-ᵃ SyncRivo pricing/plan page text (as quoted in search results). ᵇ Google Workspace Updates, Aug 2023: "Google Chat
-and Slack interoperability with Mio". ᶜ Inferred only from the "slack to teams" search ad that links to the Conclude Connect page; not checked on the page.
-ᵈ Convly use-case page `slack-google-chat-internal`.
+## Where it fits in EoS
 
-**When to choose what**
-
-- **eSyncBridge-Agents:** you want $0 license cost, full control of the data path, source you can audit and
-  change, and AI agents in the same service. You are fine running a small service yourself.
-- **A commercial bridge:** you need edits/files/reactions sync today, vendor support, an SLA, or compliance
-  documents such as a BAA, and you have the budget.
-- **Build it yourself:** you need one narrow flow. Starting from this repo is usually faster than starting from
-  scratch, because the hard parts (verification, dedup, loop prevention, thread mapping) are done and tested.
+In the EmbeddedOS (EoS) project, eSyncBridge-Agents is an optional enterprise integration; the EoS unified design
+document proposes placing it in the domain and products tier. It acts as a connector worker for chat,
+notification, CRM and agent/MCP integrations, runs outside the core OS and off its critical path, and holds only
+the external credentials and allow-listed channels and tools you configure. It has no access to device controls.
 
 ## Agents and MCP servers
 
@@ -290,6 +285,7 @@ To let agents answer inside bridged channels, set `AGENTS_ENABLED=true` and list
 | Method | Path | Auth | What it does |
 |---|---|---|---|
 | GET | `/healthz`, `/sync/healthz` | public | Health checks (gateway, SyncBridge) |
+| GET | `/metrics` | `METRICS_TOKEN` if set | Prometheus metrics; returns 404 unless `METRICS_ENABLED=true` |
 | GET | `/v1/connectors`, `/v1/mcp-servers` | `AGENT_API_KEYS` | Agent connectors; external MCP servers and their tools |
 | GET | `/v1/tools`, `/v1/agents` | full or scoped key | Tools and agents (a scoped key sees only its own) |
 | POST | `/v1/tools/{name}` | full or scoped key | Call one tool |
@@ -375,6 +371,36 @@ GitHub's "Report a vulnerability".
 
 Details: [docs/DESIGN.md](docs/DESIGN.md#6-roadmap). Contributions are welcome.
 
+## Repository layout
+
+```text
+esyncbridge_agents/   agent core: gateway (FastAPI), agents, AI providers, tool registry, connectors
+                      (Jira, Salesforce, GitHub), adapters (Slack bot, Google Chat bot, Jira/Salesforce
+                      webhooks), MCP server and client, nodes, rate limiting, metrics
+syncbridge/           message sync: engine, store (SQLite or PostgreSQL), migrations, platform connectors
+                      (Slack, Teams, Google Chat, Webex, Zoom, Outlook, Gmail)
+services/audit_ingest/  optional Google Workspace audit-log poller (separate job)
+scripts/live_smoke.py opt-in checks against real AI providers, a deployed gateway and MCP servers
+tests/                pytest suite (mocked platforms; PostgreSQL tests run when TEST_DATABASE_URL is set)
+docs/                 design, architecture, configuration and setup guides
+Dockerfile, render.yaml, .env.example   container image, Render blueprint, sample configuration
+```
+
+## Documentation
+
+| Document | What it covers |
+|---|---|
+| [docs/SYNCBRIDGE.md](docs/SYNCBRIDGE.md) | Per-platform app setup, webhook URLs, subscriptions and limits |
+| [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | Every environment variable |
+| [docs/NODES.md](docs/NODES.md) | Nodes: setup, API, running over Tailscale |
+| [docs/DESIGN.md](docs/DESIGN.md) | Product design, flows, data model, hosting, roadmap |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Layers, request flows, adding a surface, scaling |
+| [docs/CONNECTORS.md](docs/CONNECTORS.md) | How to add an agent connector |
+| [docs/COMPARISON.md](docs/COMPARISON.md) | Comparison with other chat-bridging options, with sources |
+| [docs/audit-ingest-spec.md](docs/audit-ingest-spec.md), [services/audit_ingest/README.md](services/audit_ingest/README.md) | Audit-log ingest design and deploy guide |
+| [SECURITY.md](SECURITY.md) | Threat model, operator checklist, vulnerability reporting |
+| [CHANGELOG.md](CHANGELOG.md) | Release notes |
+
 ## Contributing
 
 Contributions are welcome: read [CONTRIBUTING.md](CONTRIBUTING.md) (setup and the checks CI runs) and the
@@ -387,5 +413,9 @@ Dual-licensed under either of [Apache License 2.0](LICENSE-APACHE) or [MIT Licen
 Unless you explicitly state otherwise, any contribution you submit is dual-licensed the same way, without
 additional terms or conditions.
 
-Product names (Slack, Microsoft Teams, Google Chat, Webex, Zoom, Outlook, SyncRivo, Mio, Conclude, Convly) are
-trademarks of their respective owners and are used here only to describe interoperability and comparisons.
+Copyright 2026 Embedded Operating Systems Research Foundation (see [LICENSE-APACHE](LICENSE-APACHE) and
+[LICENSE-MIT](LICENSE-MIT)).
+
+Product names (Slack, Microsoft Teams, Google Chat, Webex, Zoom, Outlook, Gmail, Jira, Salesforce, GitHub, and the
+products named in [docs/COMPARISON.md](docs/COMPARISON.md)) are trademarks of their respective owners and are used
+here only to describe interoperability and comparisons.
