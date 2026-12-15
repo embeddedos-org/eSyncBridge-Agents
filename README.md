@@ -49,6 +49,11 @@ The same logic is available locally as the `esyncbridge` CLI. Details are in
 a tamper-evident audit log and payroll CSV export. It runs as an Apps Script web app on a Google Sheet under your
 existing Workspace licences, with no per-user limit and no server.
 
+**Free timesheet for the whole organization (Microsoft 365):** see
+[microsoft-365/timesheet/](microsoft-365/timesheet/). It is built from SharePoint lists with item-level security,
+plus a Power Automate approval flow on standard connectors, so no premium licence is needed. A script creates the
+lists, columns, views, groups and permissions.
+
 > **Status: alpha, not yet released.** The `uses:` line above works once the `v0.1.0` tag is published; the
 > GitHub Marketplace listing follows when a maintainer ticks "Publish to Marketplace" on that release.
 
@@ -413,6 +418,7 @@ esyncbridge_core/     standard-library-only inventory, dry-run sync planner and 
 action.yml            the GitHub Action (published from this repository; entry point esyncbridge_core/github_action.py)
 examples/github-action/  starter workflows and an example sync mapping for the Action
 google-workspace/timesheet/  free organization timesheet for Google Workspace (Apps Script + Sheets), with Node tests
+microsoft-365/timesheet/  free organization timesheet for Microsoft 365 (SharePoint lists + Power Automate), provisioning script and tests
 catalog/              connector manifests and their JSON Schema
 syncbridge/           message sync: engine, store (SQLite or PostgreSQL), migrations, platform connectors
                       (Slack, Teams, Google Chat, Webex, Zoom, Outlook, Gmail)

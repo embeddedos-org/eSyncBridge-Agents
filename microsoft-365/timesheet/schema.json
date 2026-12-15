@@ -1,0 +1,377 @@
+{
+  "schema": "esyncbridge-m365-timesheet",
+  "version": 1,
+  "groups": {
+    "admins": {
+      "title": "Timesheet Admins",
+      "description": "Manage employees, projects, settings and the audit log"
+    },
+    "payroll": {
+      "title": "Timesheet Payroll",
+      "description": "Read approved hours and export payroll"
+    }
+  },
+  "lists": [
+    {
+      "key": "settings",
+      "title": "Timesheet Settings",
+      "url": "Lists/TimesheetSettings",
+      "description": "Key / value settings read by the approval flow (LockedUntil, WeekStartDay, ...).",
+      "fields": [
+        {
+          "name": "SettingValue",
+          "display": "Value",
+          "type": "Text"
+        },
+        {
+          "name": "SettingHelp",
+          "display": "Help",
+          "type": "Note"
+        }
+      ],
+      "seed": [
+        {
+          "Title": "LockedUntil",
+          "SettingValue": "",
+          "SettingHelp": "Approvals for dates on or before this date (YYYY-MM-DD) are refused: set it when a pay period closes."
+        },
+        {
+          "Title": "WeekStartDay",
+          "SettingValue": "Monday",
+          "SettingHelp": "First day of the timesheet week."
+        },
+        {
+          "Title": "MaxHoursPerDay",
+          "SettingValue": "16",
+          "SettingHelp": "The flow returns a week with a day above this total."
+        }
+      ],
+      "permissions": {
+        "admins": "Full Control",
+        "payroll": "Read",
+        "members": "Read",
+        "flow": "Read"
+      }
+    },
+    {
+      "key": "employees",
+      "title": "Timesheet Employees",
+      "url": "Lists/TimesheetEmployees",
+      "description": "Who uses the timesheet, their manager and role. Title = display name.",
+      "fields": [
+        {
+          "name": "EmployeeEmail",
+          "display": "Email",
+          "type": "Text",
+          "required": true,
+          "indexed": true,
+          "unique": true
+        },
+        {
+          "name": "ManagerEmail",
+          "display": "Manager email",
+          "type": "Text"
+        },
+        {
+          "name": "TimesheetRole",
+          "display": "Role",
+          "type": "Choice",
+          "choices": [
+            "Employee",
+            "Manager",
+            "Payroll",
+            "Admin"
+          ],
+          "default": "Employee",
+          "required": true
+        },
+        {
+          "name": "IsActive",
+          "display": "Active",
+          "type": "Boolean",
+          "default": "1"
+        },
+        {
+          "name": "EmployeeId",
+          "display": "Employee ID",
+          "type": "Text"
+        },
+        {
+          "name": "CostCenter",
+          "display": "Cost center",
+          "type": "Text"
+        }
+      ],
+      "permissions": {
+        "admins": "Full Control",
+        "payroll": "Read",
+        "flow": "Read"
+      }
+    },
+    {
+      "key": "projects",
+      "title": "Timesheet Projects",
+      "url": "Lists/TimesheetProjects",
+      "description": "Project codes people can log time against. Title = project name.",
+      "fields": [
+        {
+          "name": "ProjectCode",
+          "display": "Code",
+          "type": "Text",
+          "required": true,
+          "indexed": true,
+          "unique": true
+        },
+        {
+          "name": "IsActive",
+          "display": "Active",
+          "type": "Boolean",
+          "default": "1"
+        },
+        {
+          "name": "Billable",
+          "display": "Billable",
+          "type": "Boolean",
+          "default": "0"
+        }
+      ],
+      "seed": [
+        {
+          "Title": "General work",
+          "ProjectCode": "GENERAL",
+          "IsActive": true,
+          "Billable": false
+        },
+        {
+          "Title": "Leave / holiday",
+          "ProjectCode": "LEAVE",
+          "IsActive": true,
+          "Billable": false
+        }
+      ],
+      "permissions": {
+        "admins": "Full Control",
+        "payroll": "Read",
+        "members": "Read",
+        "flow": "Read"
+      }
+    },
+    {
+      "key": "entries",
+      "title": "Time Entries",
+      "url": "Lists/TimeEntries",
+      "description": "One row per day and project. Everyone sees and edits only their own rows.",
+      "itemLevelSecurity": true,
+      "fields": [
+        {
+          "name": "WorkDate",
+          "display": "Date",
+          "type": "DateOnly",
+          "required": true,
+          "indexed": true
+        },
+        {
+          "name": "ProjectCode",
+          "display": "Project code",
+          "type": "Text",
+          "required": true
+        },
+        {
+          "name": "Hours",
+          "display": "Hours",
+          "type": "Number",
+          "required": true,
+          "min": 0.25,
+          "max": 24,
+          "decimals": 2
+        },
+        {
+          "name": "EntryNote",
+          "display": "Note",
+          "type": "Note"
+        },
+        {
+          "name": "WeekStart",
+          "display": "Week start",
+          "type": "Calculated",
+          "resultType": "DateTime",
+          "formula": "=[WorkDate]-WEEKDAY([WorkDate],3)",
+          "fieldRefs": [
+            "WorkDate"
+          ]
+        },
+        {
+          "name": "EntryStatus",
+          "display": "Status",
+          "type": "Choice",
+          "choices": [
+            "Draft",
+            "Submitted",
+            "Approved",
+            "Returned"
+          ],
+          "default": "Draft",
+          "required": true
+        },
+        {
+          "name": "ReturnReason",
+          "display": "Return reason",
+          "type": "Note"
+        }
+      ],
+      "views": [
+        {
+          "title": "My time",
+          "default": true,
+          "fields": [
+            "WorkDate",
+            "ProjectCode",
+            "Hours",
+            "EntryNote",
+            "EntryStatus",
+            "ReturnReason"
+          ],
+          "query": "<OrderBy><FieldRef Name='WorkDate' Ascending='FALSE'/></OrderBy>",
+          "rowLimit": 100
+        },
+        {
+          "title": "Submitted",
+          "fields": [
+            "Author",
+            "WeekStart",
+            "WorkDate",
+            "ProjectCode",
+            "Hours",
+            "EntryStatus"
+          ],
+          "query": "<Where><Eq><FieldRef Name='EntryStatus'/><Value Type='Choice'>Submitted</Value></Eq></Where><OrderBy><FieldRef Name='WeekStart'/></OrderBy>",
+          "rowLimit": 200
+        }
+      ],
+      "permissions": {
+        "admins": "Full Control",
+        "members": "Contribute",
+        "flow": "Edit"
+      }
+    },
+    {
+      "key": "approved",
+      "title": "Approved Hours",
+      "url": "Lists/ApprovedHours",
+      "description": "Written only by the approval flow. Payroll reports from here, so editing Time Entries can never change payroll.",
+      "fields": [
+        {
+          "name": "EmployeeEmail",
+          "display": "Email",
+          "type": "Text",
+          "required": true,
+          "indexed": true
+        },
+        {
+          "name": "WorkDate",
+          "display": "Date",
+          "type": "DateOnly",
+          "required": true,
+          "indexed": true
+        },
+        {
+          "name": "ProjectCode",
+          "display": "Project code",
+          "type": "Text",
+          "required": true
+        },
+        {
+          "name": "Hours",
+          "display": "Hours",
+          "type": "Number",
+          "required": true,
+          "min": 0,
+          "max": 24,
+          "decimals": 2
+        },
+        {
+          "name": "WeekStart",
+          "display": "Week start",
+          "type": "DateOnly",
+          "required": true
+        },
+        {
+          "name": "Approver",
+          "display": "Approver",
+          "type": "Text",
+          "required": true
+        },
+        {
+          "name": "ApprovedAt",
+          "display": "Approved at",
+          "type": "DateTime",
+          "required": true
+        },
+        {
+          "name": "SourceEntryId",
+          "display": "Source entry ID",
+          "type": "Number",
+          "decimals": 0,
+          "indexed": true
+        }
+      ],
+      "views": [
+        {
+          "title": "Payroll by employee",
+          "default": true,
+          "fields": [
+            "EmployeeEmail",
+            "WorkDate",
+            "ProjectCode",
+            "Hours",
+            "Approver"
+          ],
+          "query": "<GroupBy Collapse='TRUE'><FieldRef Name='EmployeeEmail'/></GroupBy><OrderBy><FieldRef Name='WorkDate'/></OrderBy>",
+          "aggregations": "<FieldRef Name='Hours' Type='SUM'/>",
+          "rowLimit": 500
+        }
+      ],
+      "permissions": {
+        "admins": "Full Control",
+        "payroll": "Read",
+        "flow": "Contribute"
+      }
+    },
+    {
+      "key": "audit",
+      "title": "Timesheet Audit",
+      "url": "Lists/TimesheetAudit",
+      "description": "Submissions, approvals, returns and refusals, written by the flow. Title = action.",
+      "fields": [
+        {
+          "name": "Actor",
+          "display": "Actor",
+          "type": "Text",
+          "required": true
+        },
+        {
+          "name": "Subject",
+          "display": "Subject",
+          "type": "Text",
+          "required": true
+        },
+        {
+          "name": "AuditDetails",
+          "display": "Details",
+          "type": "Note"
+        }
+      ],
+      "permissions": {
+        "admins": "Read",
+        "payroll": "Read",
+        "flow": "Contribute"
+      }
+    }
+  ],
+  "principals": {
+    "admins": "SharePoint group 'Timesheet Admins' (created)",
+    "payroll": "SharePoint group 'Timesheet Payroll' (created)",
+    "members": "the site's Members group: add every employee there",
+    "flow": "the account that owns the Power Automate connections (-FlowAccount)"
+  }
+}

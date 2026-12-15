@@ -33,6 +33,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
   Employees never get access to the sheet. 26 Node tests run against faithful fakes of the Google services; not yet
   deployed in a real domain.
+- **Microsoft 365 timesheet** (`microsoft-365/timesheet/`): SharePoint lists provisioned by `Deploy-Timesheet.ps1`
+  (PnP.PowerShell, driven by `schema.json`, idempotent), plus a documented Power Automate approval flow on standard
+  connectors. Features:
+  - employees see only their own rows;
+  - payroll reads an Approved Hours list that only the flow writes;
+  - no self-approval;
+  - pay-period lock;
+  - version history on every list.
+
+  28 PowerShell tests run against a fake PnP site; not yet run against a real tenant, and the flow itself is untested.
 - **Connector manifest schema** and manifests in `catalog/`.
 - **New CI job** that runs the Action against this repository on every push.
 

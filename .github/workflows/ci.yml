@@ -113,6 +113,21 @@ jobs:
           node -e 'JSON.parse(require("fs").readFileSync("src/appsscript.json", "utf8"))'
           npm test
 
+  microsoft-365-timesheet:
+    # Provisioning script for SharePoint lists: parsed and tested against a fake PnP site (no tenant needed).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Parse and test Deploy-Timesheet.ps1
+        shell: pwsh
+        run: |
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile("$PWD/microsoft-365/timesheet/Deploy-Timesheet.ps1", [ref]$null, [ref]$errors)
+          if ($errors) { $errors | ForEach-Object { Write-Error $_.ToString() }; exit 1 }
+          ./microsoft-365/timesheet/tests/Deploy.Tests.ps1
+
   security:
     runs-on: ubuntu-latest
     steps:
