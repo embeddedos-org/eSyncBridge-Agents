@@ -33,6 +33,7 @@ from .auth import require_api_key
 from .connectors import default_connectors
 from .connectors.base import Connector, Loader, VerificationError, WebhookRequest
 from .engine import SyncEngine
+from .logsafe import log_safe
 from .models import Platform
 from .store import Store
 
@@ -144,10 +145,10 @@ def create_app(store: Store | None = None, connectors: dict[Platform, Connector]
             # Verification may do blocking I/O (e.g. fetching Google certs): keep it off the event loop.
             result = await run_in_threadpool(conn.handle_webhook, req)
         except VerificationError as e:
-            log.warning("Rejected %s webhook: %s", platform, e)
+            log.warning("Rejected %s webhook: %s", log_safe(platform), log_safe(e))
             raise HTTPException(401, "Verification failed") from e
         except (ValueError, TypeError, AttributeError, KeyError) as e:  # includes JSON/Unicode decode errors
-            log.warning("Malformed %s webhook: %s: %s", platform, type(e).__name__, e)
+            log.warning("Malformed %s webhook: %s: %s", log_safe(platform), type(e).__name__, log_safe(e))
             raise HTTPException(400, "Malformed payload") from e
         if result.loaders:
             background.add_task(process, result.loaders)

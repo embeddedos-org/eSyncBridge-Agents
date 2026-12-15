@@ -16,11 +16,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - dry-run sync plans with idempotency keys;
   - Markdown reports;
   - the `esyncbridge` CLI.
-- **GitHub Action "eSyncBridge Repository Sync"** in `packages/github_action/`, with starter workflow
-  templates. `scripts/build_action_dist.py` builds the standalone Marketplace repository with
-  `PROVENANCE.json`, and `.github/workflows/action-release.yml` publishes it (tag `action-vX.Y.Z`).
+- **GitHub Action "eSyncBridge Repository Sync"**, published from this repository (`action.yml` at the root).
+  Starter workflows and an example mapping are in `examples/github-action/`. It is released by the same
+  `vX.Y.Z` tag as the Python package.
 - **Connector manifest schema** and manifests in `catalog/`.
-- **New CI job** that runs the Action against this repository, from source and from the built distribution.
+- **New CI job** that runs the Action against this repository on every push.
+
+### Security
+- Third-party actions in `release.yml` are pinned by commit SHA.
+- API-key fingerprints in logs use salted PBKDF2 instead of SHA-256, and are computed only for valid keys.
+- Request-controlled values are made single-line before they are logged (`syncbridge/logsafe.py`).
 
 ## [0.1.0] - TBD
 

@@ -32,6 +32,8 @@ from typing import Any, Literal
 from fastapi import Depends, FastAPI, Header, HTTPException, Response
 from pydantic import BaseModel, Field
 
+from syncbridge.logsafe import log_safe
+
 from .. import __version__, agents, config, mcp_client, metrics, nodes, providers, tools
 from ..adapters import google_chat, jira_webhook, salesforce_webhook
 from ..mcp_server import build_server, http_app
@@ -153,7 +155,7 @@ def create_app() -> FastAPI:
         except TypeError as e:
             raise HTTPException(422, f"Bad arguments: {e}") from e
         except Exception as e:  # connector errors -> 502, never leak a stack trace
-            log.exception("Tool %s failed", name)
+            log.exception("Tool %s failed", log_safe(name))
             raise HTTPException(502, f"Tool '{name}' failed: {e}") from e
 
     @app.get("/v1/agents")

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+from functools import lru_cache
 
 from fastapi import Header, HTTPException, status
 
@@ -17,9 +18,17 @@ def key_from_headers(authorization: str | None, x_api_key: str | None) -> str | 
     return None
 
 
+@lru_cache(maxsize=128)
 def key_id(key: str) -> str:
-    """Non-secret fingerprint for audit logs."""
-    return "key:" + hashlib.sha256(key.encode()).hexdigest()[:10]
+    """Non-secret, stable fingerprint of a key for audit logs and rate-limit buckets.
+
+    Uses PBKDF2 (a deliberately slow, salted hash) rather than a bare SHA-256, so the short fingerprint that
+    appears in logs gives no fast way to test guesses of a key. Only call this for keys that have already been
+    validated: the cache (bounded, keyed by configured keys) makes the cost a one-time ~0.1 s per key and process,
+    and unknown keys sent by clients are never hashed, so they cannot be used to burn CPU.
+    """
+    digest = hashlib.pbkdf2_hmac("sha256", key.encode("utf-8", "surrogateescape"), b"esyncbridge-key-id", 100_000)
+    return "key:" + digest.hex()[:10]
 
 
 def require_api_key(

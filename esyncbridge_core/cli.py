@@ -47,7 +47,7 @@ def _write(path: str, text: str) -> None:
     if os.path.islink(path):
         raise ValueError(f"refusing to write through a symbolic link: {path}")
     flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
-    with os.fdopen(os.open(path, flags, 0o644), "w", encoding="utf-8") as f:
+    with os.fdopen(os.open(path, flags, 0o600), "w", encoding="utf-8") as f:  # owner-only, like the state file
         f.write(text)
 
 

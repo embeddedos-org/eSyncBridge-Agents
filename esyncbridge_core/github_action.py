@@ -1,7 +1,10 @@
-"""GitHub Action entry point: turns the action's inputs (ESB_* environment variables) into esyncbridge CLI calls.
+"""GitHub Action entry point (action.yml at the repository root runs this file).
 
-Runs with `python -I`, so only this directory (the action's own code) is put on the import path; nothing from
-the caller's workspace can be imported. All paths must stay inside GITHUB_WORKSPACE.
+Turns the action's inputs (ESB_* environment variables) into esyncbridge CLI calls. It runs as
+`python -I .../esyncbridge_core/github_action.py`: isolated mode ignores PYTHON* variables and does not put the
+current directory or the script directory on the import path, so the only code importable from outside the
+standard library is this action's own checkout (added below). Nothing from the caller's workspace can be
+imported. All paths must stay inside GITHUB_WORKSPACE.
 """
 from __future__ import annotations
 
@@ -9,8 +12,8 @@ import json
 import os
 import sys
 
-HERE = os.path.dirname(os.path.realpath(__file__))
-sys.path.insert(0, HERE)
+if not __package__:  # run as a script by action.yml: make this checkout's esyncbridge_core importable
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 
 from esyncbridge_core.cli import main as cli_main
 

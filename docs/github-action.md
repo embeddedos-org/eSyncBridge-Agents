@@ -9,11 +9,10 @@ receives no data.
 | Piece | Where |
 |---|---|
 | Core logic (standard library only) | `esyncbridge_core/` |
-| Action (composite) | `packages/github_action/` (`action.yml`, `run.py`) |
-| Starter workflows | `packages/github_action/workflow-templates/` |
-| Marketplace distribution builder | `scripts/build_action_dist.py` → `dist/github-action/` |
+| Action (composite) | `action.yml` at the repository root, running `esyncbridge_core/github_action.py` |
+| Starter workflows and example mapping | `examples/github-action/` |
 | Connector manifests | `catalog/connectors/*.yaml`, validated by `catalog/schema/connector-manifest.schema.json` |
-| Action release | `.github/workflows/action-release.yml` (tag `action-vX.Y.Z`) |
+| Release | `.github/workflows/release.yml`: one tag `vX.Y.Z` releases the Python package, the container image and the Action |
 
 ## What V0.1 does and does not do
 
@@ -57,7 +56,7 @@ All files carry `schema` and `version`. Readers refuse unknown schemas, and they
   - `truncated`: lists cut at `max-items`;
   - `summary`: counts.
 
-**Mapping** (`esyncbridge-mapping` v1). See `packages/github_action/examples/mapping.jira.json`.
+**Mapping** (`esyncbridge-mapping` v1). See `examples/github-action/mapping.jira.json`.
 - `target`:
   - `name` (required);
   - `type`: one of `jira`, `gitlab`, `github`, `linear`, `azure-boards`, `servicenow`, `generic`;
@@ -98,11 +97,11 @@ Do not use a public repository. The file holds repository names and issue IDs, b
 | Threat | Control |
 |---|---|
 | Script injection through inputs | Inputs are passed only as environment variables. The `run:` line has no `${{ }}` expression, and a test enforces this. |
-| Workspace code hijacking the action | Python runs with `-I`. `run.py` puts only its own directory on `sys.path`, and a test plants a fake module to prove it. |
+| Workspace code hijacking the action | Python runs with `-I`. `esyncbridge_core/github_action.py` puts only the action's own checkout on `sys.path`, and a test plants a fake module to prove it. |
 | Token sent to another host | Single-origin check on every URL, including pagination links. Redirects are disabled. The token is never accepted on the command line. |
 | Path traversal through `output-dir` / `state-file` / `mapping-file` | Paths are resolved, symlinks included, against `GITHUB_WORKSPACE`, and anything outside it is rejected. Output files are never written through a symlink, so a checked-out `esyncbridge-output/report.md -> /elsewhere` is refused. |
 | Workflow-command injection from API text | Data in the action's `::warning::` lines is escaped (`%`, CR, LF, `::`). Every message the CLI prints to stdout or stderr is collapsed to one line with `::` broken up. |
-| Supply chain | Standard library only. `actions/setup-python` is pinned by commit SHA, with `update-environment: false` so the job's own Python is untouched. The distribution records a SHA-256 for every file and the source commit in `PROVENANCE.json`. |
+| Supply chain | Standard library only. `actions/setup-python` is pinned by commit SHA, with `update-environment: false` so the job's own Python is untouched. Users can pin the Action itself to a release commit SHA. |
 | Over-broad permissions | The templates grant only `read` scopes. Connector manifests must declare `read`-only permissions while `write_enabled` is false, and the schema enforces this. |
 | Privacy | Emails and profiles are not requested. Issue and PR bodies are discarded on receipt. Contributors are recorded by account ID and login only. |
 
@@ -116,13 +115,36 @@ Use `max-items`, `sections` and the schedule to bound usage.
 
 ## Releasing the action
 
-1. Set the version in `esyncbridge_core/__init__.py`, and date the section in `packages/github_action/CHANGELOG.md`.
-2. Merge to `master`, then push the tag `action-vX.Y.Z`.
-3. `action-release.yml` does the rest:
-   - runs CI;
-   - builds `dist/github-action`;
-   - pushes it to `embeddedos-org/esyncbridge-action`, tagged `vX.Y.Z` and moving `vX`;
-   - creates a **draft** release there.
-4. A maintainer opens the draft, ticks **Publish this Action to the GitHub Marketplace**, picks categories and publishes. This step needs 2FA, and the first time, acceptance of the Marketplace Developer Agreement. GitHub offers it only in the web UI.
+The Action is published from this repository; there is no separate repository. GitHub Marketplace lists it
+from the single `action.yml` at the repository root and uses this repository's README as the listing page.
 
-Build and inspect the distribution locally with `python scripts/build_action_dist.py`.
+1. Keep the versions in `pyproject.toml`, `esyncbridge_agents/__init__.py`, `syncbridge/__init__.py` and
+   `esyncbridge_core/__init__.py` equal (release.yml checks this), and date the version's section in
+   `CHANGELOG.md`.
+2. Merge to `master` and push the tag `vX.Y.Z`. `release.yml`:
+   - runs CI, including the job that runs the Action against this repository;
+   - publishes to PyPI and GHCR;
+   - creates the GitHub Release.
+3. Users reference it as `uses: embeddedos-org/eSyncBridge-Agents@vX.Y.Z`, or pin the tag's commit SHA.
+4. **Marketplace (manual, web UI only):** edit the release, tick **Publish this Action to the GitHub
+   Marketplace**, choose categories, and click **Update release**. GitHub requires 2FA for this, and the
+   first time, acceptance of the Marketplace Developer Agreement by an organization owner.
+
+## Inputs and outputs
+
+| Input | Default | Meaning |
+|---|---|---|
+| `token` | `${{ github.token }}` | Token for read-only API calls. For other repositories, see [github-app-setup.md](github-app-setup.md). |
+| `repositories` | current repository | `owner/name` list, comma- or newline-separated |
+| `sections` | all | Any of `issues,pulls,contributors,workflows,releases` |
+| `max-items` | `300` | Items per list per repository. This bounds API usage. |
+| `bug-labels` | `bug,type: bug,kind/bug` | Labels that mark a bug (the GitHub issue type "Bug" counts too) |
+| `state-file` | (none) | Path in the workspace to your state file |
+| `incremental` | `false` | Read only issues updated since the checkpoint in `state-file` |
+| `mapping-file` | (none) | Mapping JSON. When set, the action also writes `plan.json` and `plan.md` (dry run). |
+| `output-dir` | `esyncbridge-output` | Directory for the output files. Must be inside the workspace. |
+| `step-summary` | `true` | Add the report to the job summary |
+
+Outputs:
+- file paths: `inventory-file`, `report-file`, `plan-file`;
+- counts: `issues-open`, `bugs-open`, `pulls-open`, `failed-runs`, `plan-creates`.

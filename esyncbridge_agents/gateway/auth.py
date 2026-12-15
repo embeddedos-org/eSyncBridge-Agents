@@ -10,12 +10,13 @@ Two kinds of keys:
 """
 from __future__ import annotations
 
-import hashlib
 import hmac
 from dataclasses import dataclass, field
 from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException, status
+
+from syncbridge.auth import key_id
 
 from .. import config
 
@@ -72,12 +73,12 @@ def _names(value: object) -> frozenset[str]:
 def principal_for(key: str | None) -> Principal | None:
     if not key:
         return None
-    key_id = "key:" + hashlib.sha256(key.encode("utf-8", "surrogateescape")).hexdigest()[:10]
+    # The fingerprint is computed only after the key matched, so unknown keys are never hashed (see key_id).
     if is_valid_key(key):
-        return Principal(key_id, True)
+        return Principal(key_id(key), True)
     for candidate, scope in scoped_keys().items():
         if _equals(key, str(candidate)) and isinstance(scope, dict):
-            return Principal(key_id, False, _names(scope.get("agents")), _names(scope.get("nodes")))
+            return Principal(key_id(key), False, _names(scope.get("agents")), _names(scope.get("nodes")))
     return None
 
 

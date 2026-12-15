@@ -45,7 +45,7 @@ testpaths = ["tests"]
 python_version = "3.11"
 ignore_missing_imports = true
 check_untyped_defs = true
-files = ["esyncbridge_agents", "syncbridge", "esyncbridge_core", "packages/github_action/run.py", "scripts/build_action_dist.py", "services/audit_ingest/main.py", "scripts/live_smoke.py"]
+files = ["esyncbridge_agents", "syncbridge", "esyncbridge_core", "services/audit_ingest/main.py", "scripts/live_smoke.py"]
 
 [tool.ruff]
 line-length = 120

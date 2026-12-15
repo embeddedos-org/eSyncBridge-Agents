@@ -1,5 +1,4 @@
-"""CLI, GitHub Action entry point (run.py), Markdown reports, distribution build, action.yml hardening, catalog."""
-import functools
+"""CLI, GitHub Action entry point, Markdown reports, action.yml hardening, Marketplace layout, catalog."""
 import importlib.util
 import json
 import os
@@ -17,7 +16,8 @@ from esyncbridge_core.github import GitHubClient, Response
 from esyncbridge_core.report import render_inventory, render_plan
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ACTION_DIR = os.path.join(ROOT, "packages", "github_action")
+EXAMPLES = os.path.join(ROOT, "examples", "github-action")
+ENTRY = os.path.join(ROOT, "esyncbridge_core", "github_action.py")
 
 
 def _load(name, path):
@@ -27,7 +27,6 @@ def _load(name, path):
     return mod
 
 
-dist = _load("build_action_dist", os.path.join(ROOT, "scripts", "build_action_dist.py"))
 
 
 @pytest.fixture
@@ -101,7 +100,7 @@ def test_cli_inventory_errors(fake, tmp_path, capsys, args, code, msg):
 def test_cli_plan_and_report(fake, tmp_path, capsys):
     inv = tmp_path / "inv.json"
     cli.main(["inventory", "--repo", "o/r", "--out", str(inv)])
-    mapping = os.path.join(ACTION_DIR, "examples", "mapping.jira.json")
+    mapping = os.path.join(EXAMPLES, "mapping.jira.json")
     plan = tmp_path / "plan.json"
     assert cli.main(["plan", "--inventory", str(inv), "--mapping", mapping, "--out", str(plan),
                      "--summary", str(tmp_path / "plan.md")]) == 0
@@ -166,7 +165,7 @@ def test_plan_markdown_caps_rows():
 # ---- GitHub Action entry point -----------------------------------------------------------------------------------
 
 def _load_run_py():
-    return _load("esb_action_run", os.path.join(ACTION_DIR, "run.py"))
+    return _load("esb_action_run", ENTRY)
 
 
 @pytest.fixture
@@ -203,7 +202,7 @@ def test_action_writes_outputs_and_job_summary(action, monkeypatch):
 
 def test_action_with_mapping_and_state(action, monkeypatch):
     mod, ws, tmp = action
-    with open(os.path.join(ACTION_DIR, "examples", "mapping.jira.json")) as f:
+    with open(os.path.join(EXAMPLES, "mapping.jira.json")) as f:
         (ws / "m.json").write_text(f.read())
     monkeypatch.setenv("ESB_MAPPING_FILE", "m.json")
     monkeypatch.setenv("ESB_STATE_FILE", ".github/esb/state.json")
@@ -257,7 +256,7 @@ def test_action_run_py_imports_only_its_own_copy(tmp_path):
     (planted / "__init__.py").write_text("raise SystemExit('planted module imported')\n")
     env = {k: v for k, v in os.environ.items() if not k.startswith(("ESB_", "GITHUB_"))}
     env.update(GITHUB_WORKSPACE=str(tmp_path), ESB_MAX_ITEMS="abc")  # fails validation before any network use
-    r = subprocess.run([sys.executable, "-I", os.path.join(ACTION_DIR, "run.py")], cwd=tmp_path, env=env,
+    r = subprocess.run([sys.executable, "-I", ENTRY], cwd=tmp_path, env=env,
                        capture_output=True, text=True, check=False)
     assert "planted" not in r.stdout + r.stderr
     assert r.returncode == 2 and "max-items" in r.stdout
@@ -266,7 +265,7 @@ def test_action_run_py_imports_only_its_own_copy(tmp_path):
 # ---- action.yml hardening ----------------------------------------------------------------------------------------
 
 def _action_yml():
-    with open(os.path.join(ACTION_DIR, "action.yml")) as f:
+    with open(os.path.join(ROOT, "action.yml")) as f:
         return yaml.safe_load(f)
 
 
@@ -298,7 +297,7 @@ def test_every_input_is_wired_to_the_script():
 
 
 def test_workflow_templates_are_valid_and_least_privilege():
-    tdir = os.path.join(ACTION_DIR, "workflow-templates")
+    tdir = os.path.join(EXAMPLES, "workflow-templates")
     ymls = sorted(f for f in os.listdir(tdir) if f.endswith(".yml"))
     assert ymls == ["esyncbridge-plan.yml", "esyncbridge-report.yml"]
     for name in ymls:
@@ -310,60 +309,23 @@ def test_workflow_templates_are_valid_and_least_privilege():
         assert props["name"] and props["description"] and props["iconName"].startswith("octicon ")
 
 
-# ---- distribution build ------------------------------------------------------------------------------------------
+# ---- Marketplace layout (the action is published from this repository) ------------------------------------------
 
-def test_distribution_build_is_marketplace_shaped_and_reproducible(tmp_path, monkeypatch):
-    monkeypatch.setattr(dist, "ROOT", ROOT)
-    out1, out2 = os.path.join(ROOT, "dist", "test-a"), os.path.join(ROOT, "dist", "test-b")
-    try:
-        p1 = dist.build(out1, commit="a" * 40)
-        p2 = dist.build(out2, commit="a" * 40)
-        assert p1 == p2 and p1["source_commit"] == "a" * 40 and p1["source_dirty"] is False
-        files = set(p1["files"])
-        assert {"action.yml", "run.py", "README.md", "LICENSE-APACHE", "LICENSE-MIT",
-                "esyncbridge_core/cli.py", "examples/mapping.jira.json"} <= files
-        assert not any("__pycache__" in f or f.endswith(".pyc") for f in files)
-        assert not os.path.islink(os.path.join(out1, "esyncbridge_core"))
-        r = subprocess.run([sys.executable, "-I", os.path.join(out1, "run.py")], capture_output=True, text=True,
-                           env={"PATH": os.environ.get("PATH", ""), "GITHUB_WORKSPACE": str(tmp_path),
-                                "ESB_MAX_ITEMS": "x"}, check=False)
-        assert r.returncode == 2 and "max-items" in r.stdout  # the built copy imports its bundled core
-    finally:
-        import shutil
-
-        for d in (out1, out2):
-            shutil.rmtree(d, ignore_errors=True)
+def test_repository_has_exactly_one_action_metadata_file_at_the_root():
+    """GitHub Marketplace lists the action from the single action.yml at the repository root."""
+    files = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
+    metadata = [f for f in files if os.path.basename(f) in ("action.yml", "action.yaml")]
+    assert metadata == ["action.yml"]
 
 
-def test_distribution_verify_catches_problems(tmp_path):
-    (tmp_path / "action.yml").write_text("name: x")
-    (tmp_path / ".github" / "workflows").mkdir(parents=True)
-    (tmp_path / "sub").mkdir()
-    (tmp_path / "sub" / "action.yaml").write_text("")
-    os.symlink("action.yml", tmp_path / "link")
-    with pytest.raises(dist.DistError) as e:
-        dist.verify(str(tmp_path))
-    msg = str(e.value)
-    for expected in ("workflows", "symlink", "extra action metadata", "esyncbridge_core was not copied"):
-        assert expected in msg
-
-
-def test_distribution_refuses_to_write_into_the_source_tree():
-    with pytest.raises(dist.DistError, match="refusing"):
-        dist.build(os.path.join(ROOT, "esyncbridge_core_copy"), commit="b" * 40)
-
-
-def test_distribution_cli_main(tmp_path, capsys, monkeypatch):
-    monkeypatch.setattr(dist, "build", functools.partial(lambda out, commit: {
-        "version": "0.1.0", "files": {"a": "x"}, "source_commit": commit or "c", "source_dirty": True}))
-    assert dist.main(["--out", str(tmp_path / "o")]) == 0
-    assert "WARNING: uncommitted changes" in capsys.readouterr().out
-
-    def fail(out, commit):
-        raise dist.DistError("boom")
-
-    monkeypatch.setattr(dist, "build", fail)
-    assert dist.main([]) == 1
+def test_docs_and_templates_reference_this_repository_as_the_action():
+    for path in ["README.md", "docs/github-action.md", "docs/github-app-setup.md",
+                 "examples/github-action/workflow-templates/esyncbridge-report.yml",
+                 "examples/github-action/workflow-templates/esyncbridge-plan.yml"]:
+        with open(os.path.join(ROOT, path)) as f:
+            text = f.read()
+        assert "esyncbridge-action" not in text, path
+        assert "embeddedos-org/eSyncBridge-Agents@v" in text, path
 
 
 # ---- connector catalog -------------------------------------------------------------------------------------------
@@ -418,18 +380,6 @@ def test_cli_stderr_cannot_carry_workflow_commands(fake, tmp_path, capsys):
     fake.routes["repos/o/r"] = Response(404, {}, b'{"message": "gone\\n::error::x"}')
     assert cli.main(["inventory", "--repo", "o/r", "--out", str(tmp_path / "i.json")]) == 1
     assert "::error::" not in capsys.readouterr().err
-
-
-def test_distribution_refuses_to_replace_a_parent_or_unrelated_directory(tmp_path):
-    for parent in (ROOT, os.path.dirname(ROOT), os.path.expanduser("~")):
-        with pytest.raises(dist.DistError, match="contains the source tree"):
-            dist.build(parent, commit="c" * 40)
-    unrelated = tmp_path / "mydata"
-    unrelated.mkdir()
-    (unrelated / "keep.txt").write_text("x")
-    with pytest.raises(dist.DistError, match="not a previous build"):
-        dist.build(str(unrelated), commit="c" * 40)
-    assert (unrelated / "keep.txt").exists()
 
 
 def test_report_rejects_unknown_documents():

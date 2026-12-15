@@ -97,4 +97,4 @@ runs:
         ESB_MAPPING_FILE: ${{ inputs.mapping-file }}
         ESB_OUTPUT_DIR: ${{ inputs.output-dir }}
         ESB_STEP_SUMMARY: ${{ inputs.step-summary }}
-      run: '"$ESB_PYTHON" -I "$GITHUB_ACTION_PATH/run.py"'
+      run: '"$ESB_PYTHON" -I "$GITHUB_ACTION_PATH/esyncbridge_core/github_action.py"'

@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - id: esb
-        uses: embeddedos-org/esyncbridge-action@v0.1.0  # pin to a commit SHA for stricter supply-chain control
+        uses: embeddedos-org/eSyncBridge-Agents@v0.1.0  # pin to a commit SHA for stricter supply-chain control
         with:
           max-items: "300"
       - uses: actions/upload-artifact@v7

@@ -2,7 +2,11 @@ name: Release
 
 # Push a tag like v1.2.3 (matching the version in pyproject.toml) to publish:
 #   PyPI (Trusted Publishing), ghcr.io/embeddedos-org/esyncbridge-agents (amd64 + arm64, provenance + SBOM),
-#   and a GitHub Release with notes from CHANGELOG.md.
+#   and a GitHub Release with notes from CHANGELOG.md. The same tag is the GitHub Action version
+#   (uses: embeddedos-org/eSyncBridge-Agents@v1.2.3; action.yml is at the repository root).
+# GitHub Marketplace: GitHub only allows listing from the web UI. After this workflow finishes, edit the new
+# release, tick "Publish this Action to the GitHub Marketplace", pick categories and click "Update release"
+# (2FA required; the first time, accept the Marketplace Developer Agreement).
 # Tags with a pre-release suffix (v1.2.3-rc.1) publish too, but do not move the image's `latest` tag and are
 # marked as pre-releases on GitHub.
 
@@ -54,7 +58,7 @@ jobs:
           tag = os.environ["TAG"].removeprefix("v")
           with open("pyproject.toml", "rb") as f:
               found = {"pyproject.toml": tomllib.load(f)["project"]["version"]}
-          for path in ("esyncbridge_agents/__init__.py", "syncbridge/__init__.py"):
+          for path in ("esyncbridge_agents/__init__.py", "syncbridge/__init__.py", "esyncbridge_core/__init__.py"):
               m = re.search(r'^__version__\s*=\s*"([^"]+)"', open(path).read(), re.M)
               found[path] = m.group(1) if m else "<missing>"
           bad = {p: v for p, v in found.items() if v == "<missing>" or Version(v) != Version(tag)}
@@ -127,7 +131,7 @@ jobs:
         with:
           name: dist
           path: dist/
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 
   image:
     name: Publish container image
@@ -140,10 +144,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: docker/setup-qemu-action@v4
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build the amd64 image for a smoke test
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64
@@ -171,13 +175,13 @@ jobs:
           test "$status" = healthy
       - if: always()
         run: docker logs esb || true
-      - uses: docker/login-action@v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: meta
-        uses: docker/metadata-action@v6
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.IMAGE }}
           flavor: latest=false
@@ -185,7 +189,7 @@ jobs:
             type=semver,pattern={{version}}
             type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
       - name: Build and push (amd64 + arm64, provenance + SBOM)
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -224,3 +228,4 @@ jobs:
           prerelease=""
           case "$TAG" in *-*) prerelease="--prerelease" ;; esac
           gh release create "$TAG" dist/* --verify-tag --title "$TAG" --notes-file release-notes.md $prerelease
+          echo "::notice::Release $TAG created. To list the GitHub Action on Marketplace, edit the release, tick 'Publish this Action to the GitHub Marketplace', and update it."

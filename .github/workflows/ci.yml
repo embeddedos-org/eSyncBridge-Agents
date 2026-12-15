@@ -55,8 +55,8 @@ jobs:
       - run: pytest -q -rs
 
   action:
-    # Runs the GitHub Action for real against this repository: once from source (packages/github_action) and
-    # once from the generated Marketplace distribution (dist/github-action), with a read-only token.
+    # Runs this repository's GitHub Action (action.yml at the root) for real against this repository with a
+    # read-only token, exactly as a Marketplace user would.
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -67,33 +67,32 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - id: src
-        uses: ./packages/github_action
+      - id: esb
+        uses: ./
         with:
           max-items: "50"
-          mapping-file: packages/github_action/examples/mapping.jira.json
+          mapping-file: examples/github-action/mapping.jira.json
           state-file: esb-state/state.json
-          output-dir: esb-src
-      - name: Check outputs from source
+          output-dir: esb-out
+      - name: Check the action's outputs
         env:
-          INVENTORY: ${{ steps.src.outputs.inventory-file }}
-          PLAN: ${{ steps.src.outputs.plan-file }}
-          PULLS: ${{ steps.src.outputs.pulls-open }}
+          INVENTORY: ${{ steps.esb.outputs.inventory-file }}
+          PLAN: ${{ steps.esb.outputs.plan-file }}
+          PULLS: ${{ steps.esb.outputs.pulls-open }}
         run: |
           test -s "$INVENTORY" && test -s "$PLAN" && test -s esb-state/state.json
-          python3 -c 'import json,os; inv=json.load(open(os.environ["INVENTORY"])); r=inv["repositories"][0]; assert r["repository"]["full_name"].lower()=="embeddedos-org/esyncbridge-agents", r["repository"]; print(r["summary"]); print("unavailable:", r["unavailable"])'
+          python3 -c 'import json,os; inv=json.load(open(os.environ["INVENTORY"])); r=inv["repositories"][0]; assert r["repository"]["full_name"].lower()=="embeddedos-org/esyncbridge-agents", r["repository"]; assert r["unavailable"]=={}, r["unavailable"]; print(r["summary"])'
           python3 -c 'import json,os; p=json.load(open(os.environ["PLAN"])); assert p["dry_run"] is True; print(p["summary"])'
           [[ "$PULLS" =~ ^[0-9]+$ ]]
-      - run: python3 scripts/build_action_dist.py --out dist/github-action
-      - id: dist
-        uses: ./dist/github-action
+      - id: subset
+        uses: ./
         with:
           sections: issues,releases
-          output-dir: esb-dist
+          output-dir: esb-subset
           step-summary: "false"
-      - name: Check outputs from the distribution
+      - name: Check a section subset
         env:
-          INVENTORY: ${{ steps.dist.outputs.inventory-file }}
+          INVENTORY: ${{ steps.subset.outputs.inventory-file }}
         run: python3 -c 'import json,os; inv=json.load(open(os.environ["INVENTORY"])); assert inv["repositories"][0]["sections"]==["issues","releases"]'
 
   security:

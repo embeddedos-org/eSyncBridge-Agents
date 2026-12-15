@@ -37,14 +37,14 @@ Action. It runs in your own account, using the workflow's read-only token.
 ```yaml
 permissions: { contents: read, issues: read, pull-requests: read, actions: read }
 steps:
-  - uses: embeddedos-org/esyncbridge-action@v0.1.0
+  - uses: embeddedos-org/eSyncBridge-Agents@v0.1.0
 ```
 
 The same logic is available locally as the `esyncbridge` CLI. Details are in
-[docs/github-action.md](docs/github-action.md) and [packages/github_action/](packages/github_action/).
+[docs/github-action.md](docs/github-action.md), with starter workflows in [examples/github-action/](examples/github-action/).
 
-> **Status: alpha, not yet published.** The Marketplace listing goes live once the distribution repository is
-> created and the first `action-v0.1.0` release is approved. The `uses:` line above works only after that.
+> **Status: alpha, not yet released.** The `uses:` line above works once the `v0.1.0` tag is published; the
+> GitHub Marketplace listing follows when a maintainer ticks "Publish to Marketplace" on that release.
 
 ---
 
@@ -404,12 +404,12 @@ esyncbridge_agents/   agent core: gateway (FastAPI), agents, AI providers, tool 
                       (Jira, Salesforce, GitHub), adapters (Slack bot, Google Chat bot, Jira/Salesforce
                       webhooks), MCP server and client, nodes, rate limiting, metrics
 esyncbridge_core/     standard-library-only inventory, dry-run sync planner and `esyncbridge` CLI (Architecture V2)
-packages/github_action/  the GitHub Action (action.yml, run.py, workflow templates, examples)
+action.yml            the GitHub Action (published from this repository; entry point esyncbridge_core/github_action.py)
+examples/github-action/  starter workflows and an example sync mapping for the Action
 catalog/              connector manifests and their JSON Schema
 syncbridge/           message sync: engine, store (SQLite or PostgreSQL), migrations, platform connectors
                       (Slack, Teams, Google Chat, Webex, Zoom, Outlook, Gmail)
 services/audit_ingest/  optional Google Workspace audit-log poller (separate job)
-scripts/build_action_dist.py  builds the standalone Marketplace repository for the Action
 scripts/live_smoke.py opt-in checks against real AI providers, a deployed gateway and MCP servers
 tests/                pytest suite (mocked platforms; PostgreSQL tests run when TEST_DATABASE_URL is set)
 docs/                 design, architecture, configuration and setup guides

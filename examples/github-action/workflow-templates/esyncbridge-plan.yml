@@ -28,7 +28,7 @@ jobs:
         with:
           persist-credentials: false
       - id: esb
-        uses: embeddedos-org/esyncbridge-action@v0.1.0
+        uses: embeddedos-org/eSyncBridge-Agents@v0.1.0
         with:
           sections: issues
           mapping-file: .github/esyncbridge/mapping.json

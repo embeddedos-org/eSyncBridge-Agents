@@ -56,7 +56,7 @@ jobs:
           permission-pull-requests: read
           permission-actions: read
           permission-contents: read
-      - uses: embeddedos-org/esyncbridge-action@v0.1.0
+      - uses: embeddedos-org/eSyncBridge-Agents@v0.1.0
         with:
           token: ${{ steps.app.outputs.token }}
           repositories: |
