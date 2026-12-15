@@ -7,18 +7,21 @@ requested; contributors are identified by their GitHub account ID and login only
 """
 from __future__ import annotations
 
+import dataclasses
 from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from . import TOOL_NAME, __version__
+from . import TOOL_NAME, __version__, timesheet
 from .github import GitHubClient, GitHubError
 
 SCHEMA = "esyncbridge-inventory"
 SCHEMA_VERSION = 1
-SECTIONS = ("issues", "pulls", "contributors", "workflows", "releases")
+SECTIONS = ("issues", "pulls", "contributors", "workflows", "releases")  # the default selection
+OPTIONAL_SECTIONS = ("timesheet",)  # opt-in: reads issue/PR comments for /spend entries
+ALL_SECTIONS = SECTIONS + OPTIONAL_SECTIONS
 DEFAULT_BUG_LABELS = ("bug", "type: bug", "kind/bug")
 _MEMBER = {"OWNER", "MEMBER"}
 _COLLABORATOR = {"COLLABORATOR"}
@@ -36,11 +39,18 @@ class InventoryOptions:
     # Incremental runs read issues oldest-first, including the first run (no checkpoint yet), so that when
     # max_items cuts the list short the unread issues are all newer than the checkpoint that gets saved.
     incremental: bool = False
+    timesheet_since: str | None = None  # "30d" (default) or "YYYY-MM-DD"
+    timesheet_allow_external: bool = False
+    timesheet_max_comments: int = 5000
 
     def __post_init__(self) -> None:
-        unknown = set(self.sections) - set(SECTIONS)
+        unknown = set(self.sections) - set(ALL_SECTIONS)
         if unknown:
-            raise ValueError(f"unknown section(s) {sorted(unknown)}; choose from {', '.join(SECTIONS)}")
+            raise ValueError(f"unknown section(s) {sorted(unknown)}; choose from {', '.join(ALL_SECTIONS)}")
+        if "timesheet" in self.sections:
+            timesheet.parse_since(self.timesheet_since, self.now().date())  # fail early on a bad value
+        if self.timesheet_max_comments < 1:
+            raise ValueError("timesheet_max_comments must be at least 1")
         if self.max_items < 1:
             raise ValueError("max_items must be at least 1")
 
@@ -186,6 +196,17 @@ def collect_repository(client: GitHubClient, full_name: str, opts: InventoryOpti
         raw_tags = _collect("tags", unavailable, lambda: fetch("tags"))
         tags = [{"name": t.get("name"), "sha": (t.get("commit") or {}).get("sha")} for t in raw_tags]
 
+    sheet: dict[str, Any] | None = None
+    if "timesheet" in opts.sections:
+        today = opts.now().date()
+        since = timesheet.parse_since(opts.timesheet_since, today)
+        got = _collect("timesheet", unavailable, lambda: [timesheet.collect(
+            client, base, since, today, max_comments=opts.timesheet_max_comments,
+            allow_external=opts.timesheet_allow_external)])
+        sheet = got[0] if got else None
+        if sheet and sheet["truncated"]:
+            truncated.append("issues/comments")
+
     snapshot = {
         "repository": {
             "full_name": repo.get("full_name"), "id": repo.get("id"), "private": repo.get("private"),
@@ -198,7 +219,7 @@ def collect_repository(client: GitHubClient, full_name: str, opts: InventoryOpti
         "incremental_since": opts.issues_since,
         "issues_read_through": issues_read_through,
         "issues": issues, "pulls": pulls, "contributors": contributors, "workflow_runs": runs,
-        "releases": releases, "tags": tags,
+        "releases": releases, "tags": tags, "timesheet": sheet,
         "unavailable": unavailable, "truncated": truncated,
     }
     snapshot["summary"] = summarize(snapshot)
@@ -233,6 +254,8 @@ def summarize(s: dict[str, Any]) -> dict[str, Any]:
         "releases": len(s["releases"]),
         "latest_release": next((r["tag_name"] for r in s["releases"] if not r["draft"] and not r["prerelease"]), None),
         "tags": len(s["tags"]),
+        "timesheet_minutes": (s.get("timesheet") or {}).get("totals", {}).get("minutes", 0),
+        "timesheet_entries": (s.get("timesheet") or {}).get("totals", {}).get("entries", 0),
     }
 
 
@@ -243,7 +266,7 @@ def build_inventory(client: GitHubClient, repositories: list[str], opts: Invento
     for full_name in repositories:
         incremental = since_by_repo is not None or opts.incremental
         since = (since_by_repo or {}).get(full_name.lower(), opts.issues_since)
-        per_repo = InventoryOptions(opts.sections, opts.max_items, opts.bug_labels, since, opts.now, incremental)
+        per_repo = dataclasses.replace(opts, issues_since=since, incremental=incremental)
         snapshots.append(collect_repository(client, full_name, per_repo))
     return {
         "schema": SCHEMA, "version": SCHEMA_VERSION,

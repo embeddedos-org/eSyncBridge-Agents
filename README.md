@@ -32,6 +32,7 @@ Action. It runs in your own account, using the workflow's read-only token.
 
 - **What it reports:** issues and bugs, pull requests, contributors, CI results and releases.
 - **Dry-run sync plans:** it can show what a sync of selected issues to Jira, GitLab or another tracker would do.
+- **Free timesheets:** people log time with `/spend 1h30m` comments on issues and PRs. The action writes `timesheet.csv` with per-person totals, so no paid timesheet tool is needed.
 - **What it never does:** write anything, contact an eSyncBridge server, or need a database.
 
 ```yaml

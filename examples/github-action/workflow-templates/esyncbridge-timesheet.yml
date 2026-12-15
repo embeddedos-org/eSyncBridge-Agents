@@ -1,0 +1,33 @@
+# eSyncBridge weekly timesheet: totals of time people logged with `/spend 1h30m` comments on issues and pull
+# requests, per person and per issue, plus timesheet.csv for Excel / Google Sheets / payroll import.
+# Free: runs in this repository's own Actions minutes with the read-only repository token.
+name: eSyncBridge timesheet
+
+on:
+  schedule:
+    - cron: "5 7 * * 1"   # Mondays 07:05 UTC: the previous 7 days
+  workflow_dispatch:
+    inputs:
+      since:
+        description: "Window: 7d, 30d or a start date (YYYY-MM-DD)"
+        default: 7d
+
+permissions:
+  issues: read
+  pull-requests: read
+
+jobs:
+  timesheet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - id: esb
+        uses: embeddedos-org/eSyncBridge-Agents@v0.1.0
+        with:
+          sections: timesheet
+          timesheet-since: ${{ inputs.since || '7d' }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: timesheet
+          path: esyncbridge-output/timesheet.csv
+          retention-days: 90

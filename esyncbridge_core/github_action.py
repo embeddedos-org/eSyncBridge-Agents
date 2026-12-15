@@ -60,6 +60,9 @@ def run() -> int:
         mapping = _env("ESB_MAPPING_FILE")
         mapping_path = _in_workspace(workspace, mapping, "mapping-file") if mapping else None
         incremental = _bool("ESB_INCREMENTAL", False)
+        allow_external = _bool("ESB_TIMESHEET_ALLOW_EXTERNAL", False)
+        sections = _env("ESB_SECTIONS") or "issues,pulls,contributors,workflows,releases"
+        with_timesheet = "timesheet" in [p.strip() for p in sections.split(",")]
         summary = _bool("ESB_STEP_SUMMARY", True)
         max_items = _env("ESB_MAX_ITEMS") or "300"
         if not max_items.isdigit() or int(max_items) < 1:
@@ -75,8 +78,13 @@ def run() -> int:
     inventory_file = os.path.join(out_dir, "inventory.json")
     report_file = os.path.join(out_dir, "report.md")
     argv = ["inventory", "--repo", _env("ESB_REPOSITORIES"), "--out", inventory_file, "--summary", report_file,
-            "--sections", _env("ESB_SECTIONS") or "issues,pulls,contributors,workflows,releases",
-            "--max-items", max_items]
+            "--sections", sections, "--max-items", max_items]
+    timesheet_file = ""
+    if with_timesheet:
+        timesheet_file = os.path.join(out_dir, "timesheet.csv")
+        argv += ["--timesheet-csv", timesheet_file, "--timesheet-since", _env("ESB_TIMESHEET_SINCE") or "30d"]
+        if allow_external:
+            argv.append("--timesheet-allow-external")
     for label in (_env("ESB_BUG_LABELS") or "").split(","):
         if label.strip():
             argv += ["--bug-label", label.strip()]
@@ -92,11 +100,13 @@ def run() -> int:
     with open(inventory_file, encoding="utf-8") as f:
         inv = json.load(f)
     totals = {"issues-open": 0, "bugs-open": 0, "pulls-open": 0, "failed-runs": 0}
+    timesheet_minutes = 0
     for snap in inv["repositories"]:
         s = snap["summary"]
         totals["issues-open"] += s["issues_open"]
         totals["bugs-open"] += s["bugs_open"]
         totals["pulls-open"] += s["pulls_open"]
+        timesheet_minutes += s.get("timesheet_minutes", 0)
         totals["failed-runs"] += sum(v for k, v in s["workflow_conclusions"].items()
                                      if k in ("failure", "timed_out", "startup_failure"))
         for section, why in sorted(snap["unavailable"].items()):
@@ -119,7 +129,8 @@ def run() -> int:
             plan_creates = json.load(f)["summary"]["create"]
 
     outputs = {"inventory-file": inventory_file, "report-file": report_file, "plan-file": plan_file,
-               **{k: str(v) for k, v in totals.items()}, "plan-creates": str(plan_creates)}
+               **{k: str(v) for k, v in totals.items()}, "plan-creates": str(plan_creates),
+               "timesheet-file": timesheet_file, "timesheet-hours": f"{timesheet_minutes / 60:.2f}"}
     _append(os.environ.get("GITHUB_OUTPUT"), "".join(f"{k}={v}\n" for k, v in outputs.items()))
     if summary:
         with open(report_file, encoding="utf-8") as f:

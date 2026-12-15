@@ -1,0 +1,6 @@
+{
+  "name": "eSyncBridge timesheet",
+  "description": "Free weekly timesheet from /spend comments on issues and PRs, with a CSV for payroll. Runs in your own account.",
+  "iconName": "octicon clock",
+  "categories": ["Automation", "Project management"]
+}

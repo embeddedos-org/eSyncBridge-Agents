@@ -1,0 +1,16 @@
+id: github-timesheet
+version: 0.1.0
+status: alpha
+description: Timesheets from self-reported /spend comments on issues and pull requests. Read-only; CSV export.
+execution: [github_actions, local_cli]
+triggers: [manual, schedule]
+permissions: {issues: read, pull_requests: read}
+credentials: customer_owned
+state: none
+capabilities: [comments.list, timesheet.report, timesheet.export_csv]
+write_enabled: false
+allowed_egress: [api.github.com, $GITHUB_API_URL]
+cost_class: provider_dependent
+telemetry: disabled
+quotas: {requests_per_run: "about 1 per 100 comments in the window", default_comment_cap: 5000}
+docs: docs/github-action.md

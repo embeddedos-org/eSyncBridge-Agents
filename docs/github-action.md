@@ -24,6 +24,41 @@ receives no data.
 | Dry-run sync plans (`create`, `update`, `orphaned`) from a mapping | Apply plans, or call Jira, GitLab or other targets (planned for V0.3) |
 | GitHub Enterprise Server via `GITHUB_API_URL` | Any non-GitHub platform package (planned for V0.4 and later) |
 
+## Timesheets (free, from `/spend` comments)
+
+Teams log time where the work happens, as a comment line on any issue or pull request. The syntax is the same as GitLab's:
+
+```text
+/spend 1h30m                      today (the comment's date)
+/spend 2h 2026-12-10 login bug    a specific date, with a note
+/spend -30m                       correction
+/time 45m                         alias
+```
+
+Units:
+- `m` is minutes, and `h` is hours (`1.5h` is allowed);
+- `d` is 8 hours.
+
+Add `timesheet` to `sections`, and set `timesheet-since` (`7d`, `30d` or `YYYY-MM-DD`; default `30d`). The action then writes:
+- `timesheet.csv` with the columns `date, user, repository, issue, minutes, hours, note, url`, ready for Excel, Google Sheets or a payroll import;
+- a per-person and per-issue summary in the report;
+- outputs `timesheet-file` and `timesheet-hours`.
+
+A ready-made weekly workflow is in `examples/github-action/workflow-templates/esyncbridge-timesheet.yml`.
+
+Rules:
+- Only lines that **start** with the command count. Quoted lines (`>`) and fenced code blocks are ignored.
+- Editing a comment changes its entries, and deleting it removes them. Each run recomputes the window from the current comments.
+- By default only owners, members and collaborators can log time, so outsiders on a public repository cannot add hours. To accept others, set `timesheet-allow-external: "true"`.
+- Bots never count.
+- An entry over 24 h, a future date or an unparseable line is **not counted**. It is listed in the report with the reason.
+- CSV text cells that start with `=`, `+`, `-` or `@` are prefixed with `'`, so opening the file in a spreadsheet cannot run a formula.
+- Time is only what people report. eSyncBridge never infers working time from commits or activity.
+
+Limits:
+- Up to 5,000 comments per repository per run, which is about 50 API requests. A run that hits the cap says so in the report.
+- This covers teams who work in GitHub. Organization-wide timesheets with approvals for everyone are a separate, planned Google Workspace / Microsoft 365 package.
+
 ## Synchronization contract (as implemented)
 
 1. **Read.** Only `GET` requests go to one origin. Paginated `Link` URLs that point elsewhere are refused, and redirects are not followed.
@@ -136,9 +171,11 @@ from the single `action.yml` at the repository root and uses this repository's R
 |---|---|---|
 | `token` | `${{ github.token }}` | Token for read-only API calls. For other repositories, see [github-app-setup.md](github-app-setup.md). |
 | `repositories` | current repository | `owner/name` list, comma- or newline-separated |
-| `sections` | all | Any of `issues,pulls,contributors,workflows,releases` |
+| `sections` | all except `timesheet` | Any of `issues,pulls,contributors,workflows,releases,timesheet` |
 | `max-items` | `300` | Items per list per repository. This bounds API usage. |
 | `bug-labels` | `bug,type: bug,kind/bug` | Labels that mark a bug (the GitHub issue type "Bug" counts too) |
+| `timesheet-since` | `30d` | Timesheet window: `7d`, `30d` or `YYYY-MM-DD` |
+| `timesheet-allow-external` | `false` | Also count `/spend` from people who are not members or collaborators |
 | `state-file` | (none) | Path in the workspace to your state file |
 | `incremental` | `false` | Read only issues updated since the checkpoint in `state-file` |
 | `mapping-file` | (none) | Mapping JSON. When set, the action also writes `plan.json` and `plan.md` (dry run). |
@@ -146,5 +183,5 @@ from the single `action.yml` at the repository root and uses this repository's R
 | `step-summary` | `true` | Add the report to the job summary |
 
 Outputs:
-- file paths: `inventory-file`, `report-file`, `plan-file`;
-- counts: `issues-open`, `bugs-open`, `pulls-open`, `failed-runs`, `plan-creates`.
+- file paths: `inventory-file`, `report-file`, `plan-file`, and `timesheet-file` (empty unless `timesheet` is selected);
+- counts: `issues-open`, `bugs-open`, `pulls-open`, `failed-runs`, `plan-creates`, `timesheet-hours`.

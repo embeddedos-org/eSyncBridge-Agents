@@ -19,6 +19,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **GitHub Action "eSyncBridge Repository Sync"**, published from this repository (`action.yml` at the root).
   Starter workflows and an example mapping are in `examples/github-action/`. It is released by the same
   `vX.Y.Z` tag as the Python package.
+- **Free timesheets** (opt-in `timesheet` section):
+  - time is logged with `/spend 1h30m` comments on issues and PRs;
+  - output is per-person and per-issue totals plus a spreadsheet-safe `timesheet.csv`;
+  - only members and collaborators count by default; there are rejection reasons and a ready-made weekly workflow.
 - **Connector manifest schema** and manifests in `catalog/`.
 - **New CI job** that runs the Action against this repository on every push.
 

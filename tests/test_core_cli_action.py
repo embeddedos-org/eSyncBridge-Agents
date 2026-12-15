@@ -299,7 +299,7 @@ def test_every_input_is_wired_to_the_script():
 def test_workflow_templates_are_valid_and_least_privilege():
     tdir = os.path.join(EXAMPLES, "workflow-templates")
     ymls = sorted(f for f in os.listdir(tdir) if f.endswith(".yml"))
-    assert ymls == ["esyncbridge-plan.yml", "esyncbridge-report.yml"]
+    assert ymls == ["esyncbridge-plan.yml", "esyncbridge-report.yml", "esyncbridge-timesheet.yml"]
     for name in ymls:
         with open(os.path.join(tdir, name)) as f:
             wf = yaml.safe_load(f)
@@ -387,3 +387,27 @@ def test_report_rejects_unknown_documents():
         render_inventory({"schema": "esyncbridge-inventory", "version": 2, "repositories": []})
     with pytest.raises(ValueError):
         render_plan({"schema": "other"})
+
+
+def test_action_timesheet_outputs(action, monkeypatch):
+    mod, _ws, tmp = action
+    fake = cli.GitHubClient("t", "https://api.github.com")._transport
+    fake.routes["repos/o/r/issues/comments"] = [{
+        "id": 1, "body": "/spend 1h30m", "user": {"login": "ada", "id": 1, "type": "User"},
+        "author_association": "OWNER", "created_at": "2026-12-14T10:00:00Z",
+        "issue_url": "https://api.github.com/repos/o/r/issues/2", "html_url": "https://github.com/o/r/issues/2"}]
+    monkeypatch.setenv("ESB_SECTIONS", "issues,timesheet")
+    monkeypatch.setenv("ESB_TIMESHEET_SINCE", "2026-12-01")
+    assert mod.run() == 0
+    out = _outputs(tmp)
+    assert out["timesheet-file"].endswith("timesheet.csv") and out["timesheet-hours"] == "1.50"
+    with open(out["timesheet-file"]) as f:
+        assert "ada" in f.read()
+    assert "### Timesheet 2026-12-01" in (tmp / "summary.md").read_text()
+
+
+def test_action_without_timesheet_has_empty_timesheet_outputs(action):
+    mod, _ws, tmp = action
+    assert mod.run() == 0
+    out = _outputs(tmp)
+    assert out["timesheet-file"] == "" and out["timesheet-hours"] == "0.00"
