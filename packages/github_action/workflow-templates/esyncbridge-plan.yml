@@ -1,0 +1,39 @@
+# eSyncBridge dry-run sync plan: shows what a sync of selected issues to another tracker would do, without
+# writing anything. Requires a mapping file committed to this repository (see the action README).
+# To keep incremental checkpoints, add `state-file:` (and `incremental: "true"`) and persist that file somewhere
+# you own between runs (see docs/github-action.md, "Where to keep the state file").
+name: eSyncBridge sync plan (dry run)
+
+on:
+  issues:
+    types: [opened, edited, labeled, unlabeled, closed, reopened]
+  schedule:
+    - cron: "41 5 * * *"   # daily reconciliation catches any missed events
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: read
+
+concurrency:
+  group: esyncbridge-plan   # serialize runs so checkpoints are never written concurrently
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: esb
+        uses: embeddedos-org/esyncbridge-action@v0.1.0
+        with:
+          sections: issues
+          mapping-file: .github/esyncbridge/mapping.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: esyncbridge-plan
+          path: esyncbridge-output/
+          retention-days: 14

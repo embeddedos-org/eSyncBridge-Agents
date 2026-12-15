@@ -7,7 +7,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-_Nothing yet._
+### Added
+- **Architecture V2** design ([docs/ARCHITECTURE_V2.md](docs/ARCHITECTURE_V2.md)): marketplace-native,
+  customer-owned, no publisher cloud.
+- **`esyncbridge_core`**, a new package that uses only the standard library. It provides:
+  - a read-only GitHub inventory of issues and bugs, pull requests, contributors, workflow runs, releases and tags;
+  - a customer-owned state file with incremental checkpoints;
+  - dry-run sync plans with idempotency keys;
+  - Markdown reports;
+  - the `esyncbridge` CLI.
+- **GitHub Action "eSyncBridge Repository Sync"** in `packages/github_action/`, with starter workflow
+  templates. `scripts/build_action_dist.py` builds the standalone Marketplace repository with
+  `PROVENANCE.json`, and `.github/workflows/action-release.yml` publishes it (tag `action-vX.Y.Z`).
+- **Connector manifest schema** and manifests in `catalog/`.
+- **New CI job** that runs the Action against this repository, from source and from the built distribution.
 
 ## [0.1.0] - TBD
 

@@ -12,6 +12,11 @@ on:
 
 permissions:
   contents: read
+  # ci.yml's `action` job runs the GitHub Action against this repository with these read scopes; a called
+  # workflow cannot be granted more than its caller has.
+  issues: read
+  pull-requests: read
+  actions: read
 
 concurrency:
   group: release-${{ github.ref }}

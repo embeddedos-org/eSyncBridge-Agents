@@ -1,0 +1,110 @@
+name: Action release
+
+# Publishes the GitHub Action to its distribution repository, embeddedos-org/esyncbridge-action.
+# Push a tag like action-v0.1.0 (matching esyncbridge_core.__version__, with a dated section in
+# packages/github_action/CHANGELOG.md). This workflow runs CI, builds the distribution with provenance,
+# pushes it to the distribution repository with tags v0.1.0 and v0, and creates a DRAFT release there.
+# Listing on GitHub Marketplace is a manual final step: open the draft, tick "Publish this Action to the
+# GitHub Marketplace", and publish. GitHub only allows that in the web UI, and it requires 2FA.
+#
+# One-time setup: create the public repository embeddedos-org/esyncbridge-action, then add a fine-grained
+# token with "Contents: read and write" on that repository only as the secret ACTION_DIST_TOKEN in the
+# `action-release` environment of this repository.
+
+on:
+  push:
+    tags: ["action-v*.*.*"]
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+  actions: read
+
+concurrency:
+  group: action-release
+  cancel-in-progress: false
+
+env:
+  DIST_REPO: embeddedos-org/esyncbridge-action
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: [ci]
+    runs-on: ubuntu-latest
+    environment: action-release
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify tag, version and changelog
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/master
+          version="${TAG#action-v}"
+          code_version=$(python3 -c 'import esyncbridge_core; print(esyncbridge_core.__version__)')
+          if [ "$version" != "$code_version" ]; then
+            echo "::error::tag $TAG does not match esyncbridge_core.__version__ $code_version"; exit 1
+          fi
+          heading=$(grep -m1 -F "## [$version]" packages/github_action/CHANGELOG.md || true)
+          if [ -z "$heading" ] || echo "$heading" | grep -qiE 'TBD|unreleased'; then
+            echo "::error::packages/github_action/CHANGELOG.md needs a dated '## [$version]' section"; exit 1
+          fi
+          awk -v h="## [$version]" 'index($0, h) == 1 { f = 1; next } f && /^## \[/ { exit } f { print }' \
+            packages/github_action/CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Build the distribution
+        run: python3 scripts/build_action_dist.py --out dist/github-action --commit "$GITHUB_SHA"
+      - name: Push to the distribution repository
+        env:
+          TOKEN: ${{ secrets.ACTION_DIST_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then echo "::error::ACTION_DIST_TOKEN is not set (see the comment at the top of this workflow)"; exit 1; fi
+          # The token travels in a header for this job only; it is never written into a URL or .git/config.
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          g() { git -c "http.https://github.com/.extraheader=$auth" "$@"; }
+          g clone --quiet "https://github.com/${DIST_REPO}.git" "$RUNNER_TEMP/dist-repo"
+          cd "$RUNNER_TEMP/dist-repo"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+            # Re-run after a partial failure: accept the existing tag only if it was built from this very commit.
+            recorded=$(git show "v$VERSION:PROVENANCE.json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["source_commit"])')
+            if [ "$recorded" != "$GITHUB_SHA" ]; then
+              echo "::error::v$VERSION already exists in $DIST_REPO from $recorded; released versions are immutable"; exit 1
+            fi
+            echo "v$VERSION already pushed from this commit; continuing"
+          else
+            find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+            cp -R "$GITHUB_WORKSPACE/dist/github-action/." .
+            git add -A
+            git commit -q -m "Release v$VERSION from embeddedos-org/eSyncBridge-Agents@$GITHUB_SHA" || echo "no file changes"
+            git tag -a "v$VERSION" -m "v$VERSION"
+            g push --quiet --atomic origin HEAD "refs/tags/v$VERSION"
+          fi
+          # Move the major tag (v0, v1, ...) only for a stable release that is the newest in its major line, so a
+          # pre-release or a hotfix on an older minor never moves it.
+          case "$VERSION" in *-*) echo "pre-release: v${VERSION%%.*} not moved"; exit 0 ;; esac
+          major="v${VERSION%%.*}"
+          newest=$(git tag -l "$major.*" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)
+          if [ "$newest" != "v$VERSION" ]; then echo "v$VERSION is not the newest $major release ($newest); $major not moved"; exit 0; fi
+          git tag -fa "$major" -m "$major -> v$VERSION" "v$VERSION^{}"
+          g push --quiet --force origin "refs/tags/$major"
+      - name: Create a draft release (publish it to Marketplace from the web UI)
+        env:
+          GH_TOKEN: ${{ secrets.ACTION_DIST_TOKEN }}
+        run: |
+          if gh release view "v$VERSION" --repo "$DIST_REPO" >/dev/null 2>&1; then
+            echo "Release v$VERSION already exists in $DIST_REPO"; exit 0
+          fi
+          prerelease=""
+          case "$VERSION" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "v$VERSION" --repo "$DIST_REPO" --draft --verify-tag --title "v$VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" $prerelease
+          echo "::notice::Draft release v$VERSION created in $DIST_REPO. Open it, tick 'Publish this Action to the GitHub Marketplace', and publish."

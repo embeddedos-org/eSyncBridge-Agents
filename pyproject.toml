@@ -25,17 +25,18 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-cov>=5", "httpx>=0.27", "ruff>=0.5", "mypy>=1.10"]
+dev = ["pytest>=8", "pytest-cov>=5", "httpx>=0.27", "ruff>=0.5", "mypy>=1.10", "pyyaml>=6", "jsonschema>=4"]
 postgres = ["psycopg[binary]>=3.2", "psycopg-pool>=3.2"]  # DATABASE_URL=postgresql://... (syncbridge/db.py)
 
 [project.scripts]
+esyncbridge = "esyncbridge_core.cli:main"
 esyncbridge-slack-bot = "esyncbridge_agents.adapters.slack_bot:main"
 esyncbridge-node = "esyncbridge_agents.node_agent:main"
 syncbridge-graph-subscribe = "syncbridge.connectors.msgraph:subscribe_cli"
 syncbridge-gmail-watch = "syncbridge.connectors.gmail:watch_cli"
 
 [tool.setuptools.packages.find]
-include = ["esyncbridge_agents*", "syncbridge*"]
+include = ["esyncbridge_agents*", "syncbridge*", "esyncbridge_core*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -44,7 +45,7 @@ testpaths = ["tests"]
 python_version = "3.11"
 ignore_missing_imports = true
 check_untyped_defs = true
-files = ["esyncbridge_agents", "syncbridge", "services/audit_ingest/main.py", "scripts/live_smoke.py"]
+files = ["esyncbridge_agents", "syncbridge", "esyncbridge_core", "packages/github_action/run.py", "scripts/build_action_dist.py", "services/audit_ingest/main.py", "scripts/live_smoke.py"]
 
 [tool.ruff]
 line-length = 120

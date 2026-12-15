@@ -1,0 +1,6 @@
+{
+  "name": "eSyncBridge report",
+  "description": "Free, read-only weekly report of issues, bugs, pull requests, contributors, CI results and releases. Runs in your own account.",
+  "iconName": "octicon sync",
+  "categories": ["Automation", "Project management"]
+}

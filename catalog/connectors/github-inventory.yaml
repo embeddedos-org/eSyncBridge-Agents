@@ -1,0 +1,16 @@
+id: github-inventory
+version: 0.1.0
+status: alpha
+description: Read-only inventory of issues, bugs, pull requests, contributors, workflow runs, releases and tags.
+execution: [github_actions, local_cli]
+triggers: [manual, schedule, event]
+permissions: {metadata: read, contents: read, issues: read, pull_requests: read, actions: read}
+credentials: customer_owned
+state: customer_owned
+capabilities: [repository.read, issues.list, pulls.list, contributors.list, workflow_runs.list, releases.list, tags.list]
+write_enabled: false
+allowed_egress: [api.github.com, $GITHUB_API_URL]
+cost_class: provider_dependent
+telemetry: disabled
+quotas: {requests_per_run: "about 1 per 100 items per section", github_token_limit: "1000 requests/hour/repository"}
+docs: docs/github-action.md

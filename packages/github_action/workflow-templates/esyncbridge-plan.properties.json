@@ -1,0 +1,6 @@
+{
+  "name": "eSyncBridge sync plan (dry run)",
+  "description": "Plans how selected issues would sync to Jira, GitLab or another tracker. Dry run only: nothing is written.",
+  "iconName": "octicon sync",
+  "categories": ["Automation", "Project management"]
+}

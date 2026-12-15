@@ -25,10 +25,32 @@ Formerly `eos-agents`; the old GitHub URL redirects here.
 > across 26 files, using mocked platforms. Connectors have not all been validated against live traffic yet, and
 > the Zoom connector is experimental; please report what you find.
 
+## New: free GitHub Action (no server needed)
+
+The first release of [Architecture V2](docs/ARCHITECTURE_V2.md) is **eSyncBridge Repository Sync**, a GitHub
+Action. It runs in your own account, using the workflow's read-only token.
+
+- **What it reports:** issues and bugs, pull requests, contributors, CI results and releases.
+- **Dry-run sync plans:** it can show what a sync of selected issues to Jira, GitLab or another tracker would do.
+- **What it never does:** write anything, contact an eSyncBridge server, or need a database.
+
+```yaml
+permissions: { contents: read, issues: read, pull-requests: read, actions: read }
+steps:
+  - uses: embeddedos-org/esyncbridge-action@v0.1.0
+```
+
+The same logic is available locally as the `esyncbridge` CLI. Details are in
+[docs/github-action.md](docs/github-action.md) and [packages/github_action/](packages/github_action/).
+
+> **Status: alpha, not yet published.** The Marketplace listing goes live once the distribution repository is
+> created and the first `action-v0.1.0` release is approved. The `uses:` line above works only after that.
+
 ---
 
 ## Contents
 
+- [New: free GitHub Action](#new-free-github-action-no-server-needed)
 - [What you get](#what-you-get)
 - [Platform support matrix](#platform-support-matrix)
 - [Choosing a bridge](#choosing-a-bridge)
@@ -363,6 +385,10 @@ GitHub's "Report a vulnerability".
 | Directory sync and cross-platform identity mapping | planned |
 | Edits, deletions, reactions and attachments | planned |
 | Human approval step for write actions | planned |
+| GitHub Action V0.2: review decisions, per-PR checks, contributor history (read-only) | planned |
+| Customer-owned GitHub App, GitLab/Jira mappings, controlled write sync (Architecture V2, V0.3) | planned |
+| Google Workspace add-on and SharePoint UI (Architecture V2, V0.4) | planned |
+| GitHub Action V0.1: read-only inventory and dry-run sync plans, no server | done (unpublished) |
 | PostgreSQL backend for several instances, versioned schema migrations | done |
 | Per-key rate limiting, Prometheus metrics, `Retry-After` handling | done |
 | Durable node results in chat (survive restarts, any instance posts them) | done |
@@ -377,9 +403,13 @@ Details: [docs/DESIGN.md](docs/DESIGN.md#6-roadmap). Contributions are welcome.
 esyncbridge_agents/   agent core: gateway (FastAPI), agents, AI providers, tool registry, connectors
                       (Jira, Salesforce, GitHub), adapters (Slack bot, Google Chat bot, Jira/Salesforce
                       webhooks), MCP server and client, nodes, rate limiting, metrics
+esyncbridge_core/     standard-library-only inventory, dry-run sync planner and `esyncbridge` CLI (Architecture V2)
+packages/github_action/  the GitHub Action (action.yml, run.py, workflow templates, examples)
+catalog/              connector manifests and their JSON Schema
 syncbridge/           message sync: engine, store (SQLite or PostgreSQL), migrations, platform connectors
                       (Slack, Teams, Google Chat, Webex, Zoom, Outlook, Gmail)
 services/audit_ingest/  optional Google Workspace audit-log poller (separate job)
+scripts/build_action_dist.py  builds the standalone Marketplace repository for the Action
 scripts/live_smoke.py opt-in checks against real AI providers, a deployed gateway and MCP servers
 tests/                pytest suite (mocked platforms; PostgreSQL tests run when TEST_DATABASE_URL is set)
 docs/                 design, architecture, configuration and setup guides
@@ -390,6 +420,9 @@ Dockerfile, render.yaml, .env.example   container image, Render blueprint, sampl
 
 | Document | What it covers |
 |---|---|
+| [docs/ARCHITECTURE_V2.md](docs/ARCHITECTURE_V2.md) | Architecture V2: marketplace-native, customer-owned, no publisher cloud |
+| [docs/github-action.md](docs/github-action.md) | The GitHub Action and `esyncbridge` CLI: formats, security, cost, releasing |
+| [docs/github-app-setup.md](docs/github-app-setup.md) | Using your own private GitHub App for multi-repository reports |
 | [docs/SYNCBRIDGE.md](docs/SYNCBRIDGE.md) | Per-platform app setup, webhook URLs, subscriptions and limits |
 | [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | Every environment variable |
 | [docs/NODES.md](docs/NODES.md) | Nodes: setup, API, running over Tailscale |

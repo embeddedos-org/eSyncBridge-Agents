@@ -1,0 +1,18 @@
+{
+  "schema": "esyncbridge-mapping",
+  "version": 1,
+  "target": { "name": "jira-ENG", "type": "jira", "project": "ENG" },
+  "source": {
+    "states": ["open"],
+    "bugs_only": true,
+    "include_labels": [],
+    "exclude_labels": ["wontfix", "duplicate"],
+    "include_bots": false
+  },
+  "fields": {
+    "title": "summary",
+    "state": "status",
+    "labels": "labels",
+    "html_url": "github_url"
+  }
+}

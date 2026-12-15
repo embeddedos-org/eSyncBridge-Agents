@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/embeddedos-org/eSyncBridge-Agents/catalog/schema/connector-manifest.schema.json",
+  "title": "eSyncBridge connector manifest",
+  "description": "Declares what a connector can do, where it may run, what it needs and what it costs. Version 1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "version", "status", "execution", "permissions", "credentials", "state", "capabilities",
+               "write_enabled", "allowed_egress", "cost_class", "telemetry"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,62}$" },
+    "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$" },
+    "status": { "enum": ["planned", "alpha", "beta", "stable", "deprecated"] },
+    "description": { "type": "string" },
+    "execution": {
+      "type": "array", "minItems": 1, "uniqueItems": true,
+      "items": { "enum": ["github_actions", "apps_script", "spfx", "forge", "local_cli", "customer_worker"] }
+    },
+    "triggers": {
+      "type": "array", "uniqueItems": true,
+      "items": { "enum": ["manual", "schedule", "event", "webhook"] }
+    },
+    "permissions": {
+      "type": "object",
+      "additionalProperties": { "enum": ["read", "write"] }
+    },
+    "credentials": { "enum": ["none", "customer_owned"] },
+    "state": { "enum": ["none", "customer_owned"] },
+    "capabilities": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z_]+(\\.[a-z_]+)+$" } },
+    "write_enabled": { "type": "boolean" },
+    "allowed_egress": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z0-9.-]+$|^\\$GITHUB_API_URL$" } },
+    "cost_class": { "enum": ["free", "provider_dependent", "metered"] },
+    "telemetry": { "const": "disabled" },
+    "quotas": { "type": "object", "additionalProperties": { "type": ["string", "integer"] } },
+    "docs": { "type": "string" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "write_enabled": { "const": false } } },
+      "then": { "properties": { "permissions": { "additionalProperties": { "const": "read" } } } }
+    }
+  ]
+}

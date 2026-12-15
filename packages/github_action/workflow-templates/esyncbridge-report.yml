@@ -1,0 +1,31 @@
+# eSyncBridge repository report: read-only inventory of issues, bugs, pull requests, contributors, CI and
+# releases. Runs in this repository's own Actions minutes with the short-lived repository token; nothing is
+# sent anywhere except api.github.com. Copy to .github/workflows/ (or into your organization's .github
+# repository under workflow-templates/ to offer it to every repository).
+name: eSyncBridge report
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"   # Mondays 06:17 UTC; scheduled runs can be delayed by GitHub
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+  actions: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - id: esb
+        uses: embeddedos-org/esyncbridge-action@v0.1.0  # pin to a commit SHA for stricter supply-chain control
+        with:
+          max-items: "300"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: esyncbridge-report
+          path: esyncbridge-output/
+          retention-days: 30

@@ -1,0 +1,15 @@
+id: github-issues-plan
+version: 0.1.0
+status: alpha
+description: Dry-run plan of how selected GitHub issues would synchronize to another tracker. Never writes.
+execution: [github_actions, local_cli]
+triggers: [manual, schedule, event]
+permissions: {issues: read}
+credentials: customer_owned
+state: customer_owned
+capabilities: [issues.list, issues.plan_sync]
+write_enabled: false
+allowed_egress: [api.github.com, $GITHUB_API_URL]
+cost_class: provider_dependent
+telemetry: disabled
+docs: docs/github-action.md

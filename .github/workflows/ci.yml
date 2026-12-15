@@ -25,7 +25,7 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: ruff check .
       - run: mypy
-      - run: pytest -q --cov=esyncbridge_agents --cov=syncbridge --cov-report=term-missing --cov-fail-under=90
+      - run: pytest -q --cov=esyncbridge_agents --cov=syncbridge --cov=esyncbridge_core --cov-report=term-missing --cov-fail-under=90
 
   postgres:
     # The PostgreSQL backend (DATABASE_URL) is tested against a real server; the sqlite-only `test` job skips it.
@@ -53,6 +53,48 @@ jobs:
       - run: pip install --require-hashes -r requirements.lock -r requirements-build.lock
       - run: pip install --no-build-isolation --no-deps -e . && pip install pytest pytest-cov httpx
       - run: pytest -q -rs
+
+  action:
+    # Runs the GitHub Action for real against this repository: once from source (packages/github_action) and
+    # once from the generated Marketplace distribution (dist/github-action), with a read-only token.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: src
+        uses: ./packages/github_action
+        with:
+          max-items: "50"
+          mapping-file: packages/github_action/examples/mapping.jira.json
+          state-file: esb-state/state.json
+          output-dir: esb-src
+      - name: Check outputs from source
+        env:
+          INVENTORY: ${{ steps.src.outputs.inventory-file }}
+          PLAN: ${{ steps.src.outputs.plan-file }}
+          PULLS: ${{ steps.src.outputs.pulls-open }}
+        run: |
+          test -s "$INVENTORY" && test -s "$PLAN" && test -s esb-state/state.json
+          python3 -c 'import json,os; inv=json.load(open(os.environ["INVENTORY"])); r=inv["repositories"][0]; assert r["repository"]["full_name"].lower()=="embeddedos-org/esyncbridge-agents", r["repository"]; print(r["summary"]); print("unavailable:", r["unavailable"])'
+          python3 -c 'import json,os; p=json.load(open(os.environ["PLAN"])); assert p["dry_run"] is True; print(p["summary"])'
+          [[ "$PULLS" =~ ^[0-9]+$ ]]
+      - run: python3 scripts/build_action_dist.py --out dist/github-action
+      - id: dist
+        uses: ./dist/github-action
+        with:
+          sections: issues,releases
+          output-dir: esb-dist
+          step-summary: "false"
+      - name: Check outputs from the distribution
+        env:
+          INVENTORY: ${{ steps.dist.outputs.inventory-file }}
+        run: python3 -c 'import json,os; inv=json.load(open(os.environ["INVENTORY"])); assert inv["repositories"][0]["sections"]==["issues","releases"]'
 
   security:
     runs-on: ubuntu-latest

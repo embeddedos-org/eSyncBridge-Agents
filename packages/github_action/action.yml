@@ -1,0 +1,100 @@
+name: eSyncBridge Repository Sync
+description: Free, read-only report of issues, bugs, PRs, contributors, CI and releases, plus dry-run sync plans. Runs in your account.
+author: Embedded Operating Systems Research Foundation
+branding:
+  icon: refresh-cw
+  color: blue
+
+inputs:
+  token:
+    description: Token used for read-only GitHub API calls. The default repository token is enough for this repository; use a token from your own private GitHub App for other repositories.
+    required: false
+    default: ${{ github.token }}
+  repositories:
+    description: Repositories to inventory, as owner/name, separated by commas or new lines.
+    required: false
+    default: ${{ github.repository }}
+  sections:
+    description: Comma-separated sections to read - issues, pulls, contributors, workflows, releases.
+    required: false
+    default: issues,pulls,contributors,workflows,releases
+  max-items:
+    description: Maximum items read per list per repository (bounds API usage and runtime).
+    required: false
+    default: "300"
+  bug-labels:
+    description: Comma-separated labels that mark an issue as a bug (issues with the GitHub issue type "Bug" count too).
+    required: false
+    default: "bug,type: bug,kind/bug"
+  state-file:
+    description: Optional path (in the workspace) to a state file you keep. Holds checkpoints only, never credentials.
+    required: false
+    default: ""
+  incremental:
+    description: When "true", read only issues updated since the checkpoint in state-file.
+    required: false
+    default: "false"
+  mapping-file:
+    description: Optional path (in the workspace) to a mapping JSON. When set, a dry-run sync plan is produced. Nothing is ever written to a target.
+    required: false
+    default: ""
+  output-dir:
+    description: Directory (in the workspace) for inventory.json, report.md, plan.json and plan.md.
+    required: false
+    default: esyncbridge-output
+  step-summary:
+    description: When "true", add the report to the job summary.
+    required: false
+    default: "true"
+
+outputs:
+  inventory-file:
+    description: Path to the inventory JSON.
+    value: ${{ steps.run.outputs.inventory-file }}
+  report-file:
+    description: Path to the Markdown report.
+    value: ${{ steps.run.outputs.report-file }}
+  plan-file:
+    description: Path to the dry-run plan JSON (empty when no mapping-file is given).
+    value: ${{ steps.run.outputs.plan-file }}
+  issues-open:
+    description: Open issues across the selected repositories.
+    value: ${{ steps.run.outputs.issues-open }}
+  bugs-open:
+    description: Open bugs across the selected repositories.
+    value: ${{ steps.run.outputs.bugs-open }}
+  pulls-open:
+    description: Open pull requests across the selected repositories.
+    value: ${{ steps.run.outputs.pulls-open }}
+  failed-runs:
+    description: Failed workflow runs among the recent runs read.
+    value: ${{ steps.run.outputs.failed-runs }}
+  plan-creates:
+    description: Items the dry-run plan would create (0 when no mapping-file is given).
+    value: ${{ steps.run.outputs.plan-creates }}
+
+runs:
+  using: composite
+  steps:
+    # Pinned by commit SHA. update-environment=false keeps the job's own python/PATH untouched.
+    - id: python
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.12"
+        update-environment: false
+    # Inputs reach the script only as environment variables, never interpolated into shell code.
+    - id: run
+      shell: bash
+      env:
+        ESB_PYTHON: ${{ steps.python.outputs.python-path }}
+        ESYNCBRIDGE_GITHUB_TOKEN: ${{ inputs.token }}
+        ESB_REPOSITORIES: ${{ inputs.repositories }}
+        ESB_SECTIONS: ${{ inputs.sections }}
+        ESB_MAX_ITEMS: ${{ inputs.max-items }}
+        ESB_BUG_LABELS: ${{ inputs.bug-labels }}
+        ESB_STATE_FILE: ${{ inputs.state-file }}
+        ESB_INCREMENTAL: ${{ inputs.incremental }}
+        ESB_MAPPING_FILE: ${{ inputs.mapping-file }}
+        ESB_OUTPUT_DIR: ${{ inputs.output-dir }}
+        ESB_STEP_SUMMARY: ${{ inputs.step-summary }}
+      run: '"$ESB_PYTHON" -I "$GITHUB_ACTION_PATH/run.py"'
