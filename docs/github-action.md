@@ -57,7 +57,7 @@ Rules:
 
 Limits:
 - Up to 5,000 comments per repository per run, which is about 50 API requests. A run that hits the cap says so in the report.
-- This covers teams who work in GitHub. Organization-wide timesheets with approvals for everyone are a separate, planned Google Workspace / Microsoft 365 package.
+- This covers teams who work in GitHub. For an organization-wide timesheet with approvals for everyone, see [google-workspace/timesheet/](../google-workspace/timesheet/).
 
 ## Synchronization contract (as implemented)
 

@@ -44,6 +44,11 @@ steps:
 The same logic is available locally as the `esyncbridge` CLI. Details are in
 [docs/github-action.md](docs/github-action.md), with starter workflows in [examples/github-action/](examples/github-action/).
 
+**Free timesheet for the whole organization (Google Workspace):** see
+[google-workspace/timesheet/](google-workspace/timesheet/). It provides weekly time entry, manager approvals, roles,
+a tamper-evident audit log and payroll CSV export. It runs as an Apps Script web app on a Google Sheet under your
+existing Workspace licences, with no per-user limit and no server.
+
 > **Status: alpha, not yet released.** The `uses:` line above works once the `v0.1.0` tag is published; the
 > GitHub Marketplace listing follows when a maintainer ticks "Publish to Marketplace" on that release.
 
@@ -407,6 +412,7 @@ esyncbridge_agents/   agent core: gateway (FastAPI), agents, AI providers, tool 
 esyncbridge_core/     standard-library-only inventory, dry-run sync planner and `esyncbridge` CLI (Architecture V2)
 action.yml            the GitHub Action (published from this repository; entry point esyncbridge_core/github_action.py)
 examples/github-action/  starter workflows and an example sync mapping for the Action
+google-workspace/timesheet/  free organization timesheet for Google Workspace (Apps Script + Sheets), with Node tests
 catalog/              connector manifests and their JSON Schema
 syncbridge/           message sync: engine, store (SQLite or PostgreSQL), migrations, platform connectors
                       (Slack, Teams, Google Chat, Webex, Zoom, Outlook, Gmail)

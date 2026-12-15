@@ -23,6 +23,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - time is logged with `/spend 1h30m` comments on issues and PRs;
   - output is per-person and per-issue totals plus a spreadsheet-safe `timesheet.csv`;
   - only members and collaborators count by default; there are rejection reasons and a ready-made weekly workflow.
+- **Google Workspace timesheet** (`google-workspace/timesheet/`): a free, organization-wide timesheet that runs
+  as an Apps Script web app on a Google Sheet. It provides:
+  - weekly entry, manager approvals with reasons, and roles (employee, manager, payroll, admin);
+  - no self-approval;
+  - pay-period locking;
+  - a hash-chained, append-only audit log;
+  - payroll export that flags unapproved weeks.
+
+  Employees never get access to the sheet. 26 Node tests run against faithful fakes of the Google services; not yet
+  deployed in a real domain.
 - **Connector manifest schema** and manifests in `catalog/`.
 - **New CI job** that runs the Action against this repository on every push.
 

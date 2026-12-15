@@ -95,6 +95,24 @@ jobs:
           INVENTORY: ${{ steps.subset.outputs.inventory-file }}
         run: python3 -c 'import json,os; inv=json.load(open(os.environ["INVENTORY"])); assert inv["repositories"][0]["sections"]==["issues","releases"]'
 
+  google-workspace-timesheet:
+    # Apps Script timesheet: pure rules plus end-to-end flows against faithful fakes of the Google services.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Syntax check and tests
+        working-directory: google-workspace/timesheet
+        run: |
+          node --check src/Logic.js
+          node --check src/Code.js
+          node -e 'JSON.parse(require("fs").readFileSync("src/appsscript.json", "utf8"))'
+          npm test
+
   security:
     runs-on: ubuntu-latest
     steps:

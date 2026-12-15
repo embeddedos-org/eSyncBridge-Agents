@@ -1,0 +1,16 @@
+id: google-workspace-timesheet
+version: 0.1.0
+status: alpha
+description: Organization-wide timesheet with approvals, roles, hash-chained audit log and payroll export, as an Apps Script web app on a Google Sheet.
+execution: [apps_script]
+triggers: [manual]
+permissions: {spreadsheet_current: write, userinfo_email: read, send_mail: write, sheet_menu: write}
+credentials: none
+state: customer_owned
+capabilities: [timesheet.enter, timesheet.approve, timesheet.audit, timesheet.export_payroll]
+write_enabled: true
+allowed_egress: [googleapis.com]
+cost_class: provider_dependent
+telemetry: disabled
+quotas: {email: "Workspace MailApp daily quota", storage: "Google Sheets cell limit per spreadsheet"}
+docs: google-workspace/timesheet/README.md
