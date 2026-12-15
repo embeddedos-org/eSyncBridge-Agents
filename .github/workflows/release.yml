@@ -1,5 +1,9 @@
 name: Release
 
+# Tag-triggered jobs for this repository: verify, build and publish a release (v* tags).
+# governance/workflows.json in embeddedos-org/.github limits this repository to a fixed set of workflow files; add a
+# job to an existing file instead of adding a file.
+#
 # Push a tag like v1.2.3 (matching the version in pyproject.toml) to publish:
 #   PyPI (Trusted Publishing), ghcr.io/embeddedos-org/esyncbridge-agents (amd64 + arm64, provenance + SBOM),
 #   and a GitHub Release with notes from CHANGELOG.md. The same tag is the GitHub Action version
