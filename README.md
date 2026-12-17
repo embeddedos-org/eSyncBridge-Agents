@@ -32,6 +32,7 @@ Action. It runs in your own account, using the workflow's read-only token.
 
 - **What it reports:** issues and bugs, pull requests, contributors, CI results and releases.
 - **Dry-run sync plans:** it can show what a sync of selected issues to Jira, GitLab or another tracker would do.
+- **Free timesheets:** people log time with `/spend 1h30m` comments on issues and PRs. The action writes `timesheet.csv` with per-person totals, so no paid timesheet tool is needed.
 - **What it never does:** write anything, contact an eSyncBridge server, or need a database.
 
 ```yaml
@@ -42,6 +43,16 @@ steps:
 
 The same logic is available locally as the `esyncbridge` CLI. Details are in
 [docs/github-action.md](docs/github-action.md), with starter workflows in [examples/github-action/](examples/github-action/).
+
+**Free timesheet for the whole organization (Google Workspace):** see
+[google-workspace/timesheet/](google-workspace/timesheet/). It provides weekly time entry, manager approvals, roles,
+a tamper-evident audit log and payroll CSV export. It runs as an Apps Script web app on a Google Sheet under your
+existing Workspace licences, with no per-user limit and no server.
+
+**Free timesheet for the whole organization (Microsoft 365):** see
+[microsoft-365/timesheet/](microsoft-365/timesheet/). It is built from SharePoint lists with item-level security,
+plus a Power Automate approval flow on standard connectors, so no premium licence is needed. A script creates the
+lists, columns, views, groups and permissions.
 
 > **Status: alpha, not yet released.** The `uses:` line above works once the `v0.1.0` tag is published; the
 > GitHub Marketplace listing follows when a maintainer ticks "Publish to Marketplace" on that release.
@@ -406,6 +417,8 @@ esyncbridge_agents/   agent core: gateway (FastAPI), agents, AI providers, tool 
 esyncbridge_core/     standard-library-only inventory, dry-run sync planner and `esyncbridge` CLI (Architecture V2)
 action.yml            the GitHub Action (published from this repository; entry point esyncbridge_core/github_action.py)
 examples/github-action/  starter workflows and an example sync mapping for the Action
+google-workspace/timesheet/  free organization timesheet for Google Workspace (Apps Script + Sheets), with Node tests
+microsoft-365/timesheet/  free organization timesheet for Microsoft 365 (SharePoint lists + Power Automate), provisioning script and tests
 catalog/              connector manifests and their JSON Schema
 syncbridge/           message sync: engine, store (SQLite or PostgreSQL), migrations, platform connectors
                       (Slack, Teams, Google Chat, Webex, Zoom, Outlook, Gmail)

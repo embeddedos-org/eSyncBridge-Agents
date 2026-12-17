@@ -21,6 +21,7 @@ from typing import Any
 from . import __version__
 from .github import DEFAULT_API_URL, GitHubClient, GitHubError
 from .inventory import (
+    ALL_SECTIONS,
     DEFAULT_BUG_LABELS,
     SECTIONS,
     InventoryOptions,
@@ -31,6 +32,7 @@ from .inventory import (
 from .plan import MappingError, build_plan, load_mapping
 from .report import render_inventory, render_plan
 from .state import StateError, load_state, record_checkpoint, repo_checkpoint, save_state
+from .timesheet import to_csv
 
 
 def _split(values: Sequence[str] | None) -> list[str]:
@@ -76,11 +78,16 @@ def _parser() -> argparse.ArgumentParser:
     inv.add_argument("--repo", action="append", required=True, help="owner/name (repeat or comma-separate)")
     inv.add_argument("--out", required=True, help="inventory JSON path")
     inv.add_argument("--summary", help="also write a Markdown report here")
-    inv.add_argument("--sections", default=",".join(SECTIONS), help=f"comma list of: {', '.join(SECTIONS)}")
+    inv.add_argument("--sections", default=",".join(SECTIONS),
+                     help=f"comma list of: {', '.join(ALL_SECTIONS)} (timesheet is opt-in)")
     inv.add_argument("--max-items", type=int, default=300, help="cap per list per repository (default 300)")
     inv.add_argument("--bug-label", action="append", help="label meaning 'bug' (repeatable)")
     inv.add_argument("--state", help="customer-owned state file for incremental checkpoints")
     inv.add_argument("--incremental", action="store_true", help="only read issues updated since the checkpoint")
+    inv.add_argument("--timesheet-since", help="timesheet window: 30d (default) or YYYY-MM-DD")
+    inv.add_argument("--timesheet-allow-external", action="store_true",
+                     help="also count /spend entries from people who are not members or collaborators")
+    inv.add_argument("--timesheet-csv", help="write timesheet entries as CSV here (needs the timesheet section)")
 
     pl = sub.add_parser("plan", help="build a dry-run sync plan from an inventory and a mapping")
     pl.add_argument("--inventory", required=True)
@@ -108,8 +115,12 @@ def cmd_inventory(a: argparse.Namespace) -> dict[str, Any]:
         seen.add(r.lower())
     if a.incremental and not a.state:
         raise ValueError("--incremental needs --state (the checkpoint has to be kept somewhere you own)")
-    opts = InventoryOptions(sections=tuple(_split([a.sections])), max_items=a.max_items,
-                            bug_labels=tuple(_split(a.bug_label)) or DEFAULT_BUG_LABELS)
+    sections = tuple(_split([a.sections]))
+    if a.timesheet_csv and "timesheet" not in sections:
+        raise ValueError("--timesheet-csv needs the timesheet section (add it to --sections)")
+    opts = InventoryOptions(sections=sections, max_items=a.max_items,
+                            bug_labels=tuple(_split(a.bug_label)) or DEFAULT_BUG_LABELS,
+                            timesheet_since=a.timesheet_since, timesheet_allow_external=a.timesheet_allow_external)
     state = load_state(a.state)
     since = {r.lower(): repo_checkpoint(state, r) for r in repos} if a.incremental else None
     token = os.environ.get("ESYNCBRIDGE_GITHUB_TOKEN") or os.environ.get("GITHUB_TOKEN")
@@ -118,6 +129,8 @@ def cmd_inventory(a: argparse.Namespace) -> dict[str, Any]:
     _write(a.out, json.dumps(inventory, indent=2, sort_keys=True) + "\n")
     if a.summary:
         _write(a.summary, render_inventory(inventory))
+    if a.timesheet_csv:
+        _write(a.timesheet_csv, to_csv(inventory))
     if a.state:  # checkpoints move only after the inventory has been written successfully
         for snap in inventory["repositories"]:
             name = snap["repository"]["full_name"] or ""

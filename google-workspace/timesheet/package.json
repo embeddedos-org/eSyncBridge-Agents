@@ -1,0 +1,9 @@
+{
+  "name": "esyncbridge-timesheet-google-workspace",
+  "private": true,
+  "description": "Free timesheet with approvals and payroll export for Google Workspace (Apps Script). Tests need only Node 20+.",
+  "license": "Apache-2.0 OR MIT",
+  "scripts": {
+    "test": "node --test test/logic.test.js test/flows.test.js"
+  }
+}

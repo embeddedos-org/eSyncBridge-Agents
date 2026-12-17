@@ -15,7 +15,7 @@ inputs:
     required: false
     default: ${{ github.repository }}
   sections:
-    description: Comma-separated sections to read - issues, pulls, contributors, workflows, releases.
+    description: Comma-separated sections to read - issues, pulls, contributors, workflows, releases, and the opt-in timesheet (time logged with /spend comments).
     required: false
     default: issues,pulls,contributors,workflows,releases
   max-items:
@@ -26,6 +26,14 @@ inputs:
     description: Comma-separated labels that mark an issue as a bug (issues with the GitHub issue type "Bug" count too).
     required: false
     default: "bug,type: bug,kind/bug"
+  timesheet-since:
+    description: Timesheet window, used when sections includes timesheet - e.g. 30d (default, the last 30 days) or 2026-12-01.
+    required: false
+    default: 30d
+  timesheet-allow-external:
+    description: When "true", also count /spend time logged by people who are not members or collaborators.
+    required: false
+    default: "false"
   state-file:
     description: Optional path (in the workspace) to a state file you keep. Holds checkpoints only, never credentials.
     required: false
@@ -57,6 +65,12 @@ outputs:
   plan-file:
     description: Path to the dry-run plan JSON (empty when no mapping-file is given).
     value: ${{ steps.run.outputs.plan-file }}
+  timesheet-file:
+    description: Path to timesheet.csv (empty when the timesheet section is not selected).
+    value: ${{ steps.run.outputs.timesheet-file }}
+  timesheet-hours:
+    description: Total hours logged with /spend in the timesheet window (0 when not selected).
+    value: ${{ steps.run.outputs.timesheet-hours }}
   issues-open:
     description: Open issues across the selected repositories.
     value: ${{ steps.run.outputs.issues-open }}
@@ -92,6 +106,8 @@ runs:
         ESB_SECTIONS: ${{ inputs.sections }}
         ESB_MAX_ITEMS: ${{ inputs.max-items }}
         ESB_BUG_LABELS: ${{ inputs.bug-labels }}
+        ESB_TIMESHEET_SINCE: ${{ inputs.timesheet-since }}
+        ESB_TIMESHEET_ALLOW_EXTERNAL: ${{ inputs.timesheet-allow-external }}
         ESB_STATE_FILE: ${{ inputs.state-file }}
         ESB_INCREMENTAL: ${{ inputs.incremental }}
         ESB_MAPPING_FILE: ${{ inputs.mapping-file }}

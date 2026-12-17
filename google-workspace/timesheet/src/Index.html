@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <style>
+    body { font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; margin: 0; color: #1f2328; }
+    header { background: #0b57d0; color: #fff; padding: 12px 16px; display: flex; gap: 16px; align-items: center; }
+    header h1 { font-size: 18px; margin: 0; flex: 1; }
+    nav button { background: transparent; color: #fff; border: 1px solid #ffffff66; border-radius: 6px; padding: 6px 10px; }
+    nav button[aria-pressed="true"] { background: #fff; color: #0b57d0; }
+    main { padding: 16px; max-width: 1000px; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { border-bottom: 1px solid #d0d7de; padding: 6px; text-align: left; vertical-align: top; }
+    input, select, textarea { font: inherit; padding: 4px; width: 100%; box-sizing: border-box; }
+    td.num, th.num { width: 80px; }
+    button { font: inherit; cursor: pointer; padding: 6px 12px; border-radius: 6px; border: 1px solid #8c959f; background: #f6f8fa; }
+    button.primary { background: #0b57d0; color: #fff; border-color: #0b57d0; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
+    .status { font-weight: 600; text-transform: capitalize; }
+    .msg { padding: 8px 12px; border-radius: 6px; margin: 8px 0; white-space: pre-wrap; }
+    .msg.error { background: #ffebe9; border: 1px solid #ff8182; }
+    .msg.ok { background: #dafbe1; border: 1px solid #4ac26b; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1 id="org">Timesheet</h1>
+    <nav>
+      <button id="tab-week" aria-pressed="true">My week</button>
+      <button id="tab-approve" hidden>Approvals</button>
+      <button id="tab-payroll" hidden>Payroll</button>
+    </nav>
+    <span id="who"></span>
+  </header>
+  <main>
+    <div id="msg" role="status"></div>
+
+    <section id="view-week">
+      <div class="row">
+        <button id="prev">&larr; Previous</button>
+        <strong id="week-label"></strong>
+        <button id="next">Next &rarr;</button>
+        <span>Status: <span id="status" class="status"></span></span>
+      </div>
+      <div id="reason" class="msg error" hidden></div>
+      <table>
+        <thead><tr><th>Date</th><th>Project</th><th class="num">Hours</th><th>Note</th><th></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div class="row">
+        <button id="add">+ Add row</button>
+        <span>Total: <strong id="total">0</strong> h</span>
+        <span style="flex:1"></span>
+        <button id="save">Save draft</button>
+        <button id="submit" class="primary">Submit for approval</button>
+      </div>
+    </section>
+
+    <section id="view-approve" hidden>
+      <h2>Waiting for your approval</h2>
+      <table>
+        <thead><tr><th>Person</th><th>Week</th><th class="num">Hours</th><th></th></tr></thead>
+        <tbody id="pending"></tbody>
+      </table>
+    </section>
+
+    <section id="view-payroll" hidden>
+      <h2>Payroll export (approved hours)</h2>
+      <div class="row">
+        <label>From <input type="date" id="from"></label>
+        <label>To <input type="date" id="to"></label>
+        <button id="export" class="primary">Export</button>
+      </div>
+      <div id="export-result"></div>
+    </section>
+  </main>
+
+  <script>
+    'use strict';
+    var state = { boot: null, week: null, editable: false };
+
+    function el(tag, props, children) {
+      var n = document.createElement(tag);
+      Object.keys(props || {}).forEach(function (k) {
+        if (k === 'text') n.textContent = props[k];
+        else if (k === 'on') Object.keys(props.on).forEach(function (ev) { n.addEventListener(ev, props.on[ev]); });
+        else n[k] = props[k];
+      });
+      (children || []).forEach(function (c) { n.appendChild(c); });
+      return n;
+    }
+
+    function show(text, kind) {
+      var box = document.getElementById('msg');
+      box.textContent = '';
+      if (!text) return;
+      box.appendChild(el('div', { className: 'msg ' + (kind || 'ok'), text: text }));
+    }
+
+    function call(fn, args, done) {
+      show('');
+      var runner = google.script.run.withSuccessHandler(done).withFailureHandler(function (e) {
+        show(e && e.message ? e.message : String(e), 'error');
+      });
+      runner[fn].apply(runner, args);
+    }
+
+    function addDays(iso, n) {
+      var d = new Date(iso + 'T00:00:00Z');
+      d.setUTCDate(d.getUTCDate() + n);
+      return d.toISOString().slice(0, 10);
+    }
+
+    function projectSelect(value, disabled) {
+      var s = el('select', { disabled: disabled });
+      s.appendChild(el('option', { value: '', text: 'Choose project' }));
+      state.boot.projects.forEach(function (p) {
+        s.appendChild(el('option', { value: p.code, text: p.code + ' - ' + p.name, selected: p.code === value }));
+      });
+      if (value && !state.boot.projects.some(function (p) { return p.code === value; })) {
+        s.appendChild(el('option', { value: value, text: value + ' (closed)', selected: true }));
+      }
+      return s;
+    }
+
+    function addRow(r) {
+      var dis = !state.editable;
+      var date = el('select', { disabled: dis });
+      state.week.dates.forEach(function (d) { date.appendChild(el('option', { value: d, text: d, selected: d === r.date })); });
+      var hours = el('input', { value: r.hours === undefined ? '' : r.hours, disabled: dis, inputMode: 'decimal',
+                                placeholder: '7.5', on: { input: total } });
+      var note = el('input', { value: r.note || '', disabled: dis, maxLength: 500 });
+      var tr = el('tr', {}, [el('td', {}, [date]), el('td', {}, [projectSelect(r.project || '', dis)]),
+                              el('td', { className: 'num' }, [hours]), el('td', {}, [note])]);
+      var remove = el('button', { text: 'Remove', disabled: dis, on: { click: function () { tr.remove(); total(); } } });
+      tr.appendChild(el('td', {}, [remove]));
+      document.getElementById('rows').appendChild(tr);
+    }
+
+    function readRows() {
+      return Array.prototype.map.call(document.querySelectorAll('#rows tr'), function (tr) {
+        var f = tr.querySelectorAll('select, input');
+        return { date: f[0].value, project: f[1].value, hours: f[2].value, note: f[3].value };
+      });
+    }
+
+    function total() {
+      var t = readRows().reduce(function (a, r) {
+        var m = /^(\d{1,2}):(\d{2})$/.exec(r.hours);
+        var h = m ? Number(m[1]) + Number(m[2]) / 60 : parseFloat(String(r.hours).replace(',', '.'));
+        return a + (isNaN(h) ? 0 : h);
+      }, 0);
+      document.getElementById('total').textContent = (Math.round(t * 100) / 100).toString();
+    }
+
+    function renderWeek(w) {
+      state.week = w;
+      state.editable = w.status === 'none' || w.status === 'draft' || w.status === 'rejected';
+      document.getElementById('week-label').textContent = 'Week of ' + w.weekStart;
+      document.getElementById('status').textContent = w.status === 'none' ? 'not started' : w.status;
+      var reason = document.getElementById('reason');
+      reason.hidden = !(w.status === 'rejected' && w.reason);
+      reason.textContent = w.reason ? 'Returned: ' + w.reason : '';
+      document.getElementById('rows').textContent = '';
+      (w.rows.length ? w.rows : [{ date: w.dates[0] }]).forEach(addRow);
+      ['add', 'save'].forEach(function (id) { document.getElementById(id).disabled = !state.editable; });
+      document.getElementById('submit').disabled = !(w.status === 'draft' || w.status === 'rejected');
+      total();
+    }
+
+    function loadWeek(ws) { call('getWeek', [ws], renderWeek); }
+
+    function renderPending(list) {
+      var body = document.getElementById('pending');
+      body.textContent = '';
+      if (!list.length) body.appendChild(el('tr', {}, [el('td', { colSpan: 4, text: 'Nothing waiting.' })]));
+      list.forEach(function (p) {
+        var approve = el('button', { className: 'primary', text: 'Approve', on: { click: function () {
+          call('decide', [p.employee, p.weekStart, 'approve', ''], function () { show('Approved.'); call('listPending', [], renderPending); });
+        } } });
+        var reject = el('button', { text: 'Return', on: { click: function () {
+          var why = window.prompt('Why is this timesheet being returned?');
+          if (!why) return;
+          call('decide', [p.employee, p.weekStart, 'reject', why], function () { show('Returned.'); call('listPending', [], renderPending); });
+        } } });
+        body.appendChild(el('tr', {}, [el('td', { text: (p.name || p.employee) + ' (' + p.employee + ')' }),
+          el('td', { text: p.weekStart }), el('td', { className: 'num', text: String(p.hours) }),
+          el('td', {}, [approve, document.createTextNode(' '), reject])]));
+      });
+    }
+
+    function tab(name) {
+      ['week', 'approve', 'payroll'].forEach(function (t) {
+        document.getElementById('view-' + t).hidden = t !== name;
+        document.getElementById('tab-' + t).setAttribute('aria-pressed', String(t === name));
+      });
+      if (name === 'approve') call('listPending', [], renderPending);
+    }
+
+    document.getElementById('tab-week').onclick = function () { tab('week'); };
+    document.getElementById('tab-approve').onclick = function () { tab('approve'); };
+    document.getElementById('tab-payroll').onclick = function () { tab('payroll'); };
+    document.getElementById('prev').onclick = function () { loadWeek(addDays(state.week.weekStart, -7)); };
+    document.getElementById('next').onclick = function () { loadWeek(addDays(state.week.weekStart, 7)); };
+    document.getElementById('add').onclick = function () { addRow({ date: state.week.dates[0] }); };
+    document.getElementById('save').onclick = function () {
+      call('saveWeek', [state.week.weekStart, readRows()], function (r) {
+        if (!r.ok) { show(r.errors.join('\n'), 'error'); return; }
+        show('Saved: ' + r.hours + ' h.');
+        loadWeek(state.week.weekStart);
+      });
+    };
+    document.getElementById('submit').onclick = function () {
+      call('submitWeek', [state.week.weekStart], function () { show('Submitted for approval.'); loadWeek(state.week.weekStart); });
+    };
+    document.getElementById('export').onclick = function () {
+      var from = document.getElementById('from').value, to = document.getElementById('to').value;
+      call('exportPayroll', [from, to], function (r) {
+        var box = document.getElementById('export-result');
+        box.textContent = '';
+        if (r.pending.length) {
+          box.appendChild(el('div', { className: 'msg error', text: r.pending.length + ' week(s) in this period ' +
+            'are not approved yet (draft, submitted or returned) and are NOT included: ' + r.pending.map(function (p) {
+              return p.employee + ' ' + p.week_start + ' (' + p.status + ')';
+            }).join(', ') }));
+        }
+        var download = el('button', { className: 'primary', text: 'Download ' + r.filename, on: { click: function () {
+          var url = URL.createObjectURL(new Blob([r.csv], { type: 'text/csv' }));
+          var a = el('a', { href: url, download: r.filename });
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        } } });
+        box.appendChild(el('p', { text: r.rows.length + ' employees with approved hours.' }, []));
+        box.appendChild(download);
+        var table = el('table', {}, [el('thead', {}, [el('tr', {}, ['Employee ID', 'Email', 'Name', 'Cost center',
+          'Hours', 'Projects'].map(function (h) { return el('th', { text: h }); }))])]);
+        var body = el('tbody');
+        r.rows.forEach(function (x) {
+          body.appendChild(el('tr', {}, [x.employee_id, x.email, x.name, x.cost_center, x.hours, x.projects]
+            .map(function (v) { return el('td', { text: String(v) }); })));
+        });
+        table.appendChild(body);
+        box.appendChild(table);
+      });
+    };
+
+    call('getBootstrap', [], function (b) {
+      state.boot = b;
+      document.getElementById('org').textContent = b.organization + ' timesheet';
+      document.getElementById('who').textContent = b.me.name || b.me.email;
+      document.getElementById('tab-approve').hidden = !b.canApprove;
+      document.getElementById('tab-payroll').hidden = !b.canExport;
+      document.getElementById('to').value = b.today;
+      document.getElementById('from').value = addDays(b.today, -13);
+      loadWeek(b.currentWeek);
+    });
+  </script>
+</body>
+</html>

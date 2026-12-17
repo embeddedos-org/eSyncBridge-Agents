@@ -1,0 +1,16 @@
+id: microsoft-365-timesheet
+version: 0.1.0
+status: alpha
+description: Organization-wide timesheet on SharePoint lists with a Power Automate approval flow; item-level security, approved-hours ledger, payroll export.
+execution: [power_automate, local_cli]
+triggers: [manual]
+permissions: {sharepoint_site_lists: write, approvals: write, outlook_mail: write}
+credentials: customer_owned
+state: customer_owned
+capabilities: [timesheet.enter, timesheet.approve, timesheet.audit, timesheet.export_payroll]
+write_enabled: true
+allowed_egress: [sharepoint.com, graph.microsoft.com]
+cost_class: provider_dependent
+telemetry: disabled
+quotas: {flows: "Power Automate request limits of your licences", lists: "SharePoint 5,000-item view threshold (indexed columns)"}
+docs: microsoft-365/timesheet/README.md

@@ -98,6 +98,10 @@ def _render_repo(s: dict[str, Any]) -> list[str]:
             out.append(f"| {_cell(name)} | {n} | {_link(latest['head_branch'] or latest['id'], latest['html_url'])} |")
         out.append("")
 
+    sheet = s.get("timesheet")
+    if sheet:
+        out += _render_timesheet(sheet)
+
     if s.get("unavailable"):
         out += ["### Not collected", "", ("Sections that could not be read (missing permission, feature disabled, or "
                                          "rate limit), so their counts above are zero:"), ""]
@@ -106,6 +110,33 @@ def _render_repo(s: dict[str, Any]) -> list[str]:
         out += [(f"> Lists cut at max-items: {', '.join(sorted(set(s['truncated'])))}. Counts cover the most recent "
                  "items only; raise `max-items` for a complete count."), ""]
     return out
+
+
+def _render_timesheet(t: dict[str, Any]) -> list[str]:
+    tot = t["totals"]
+    out = [f"### Timesheet {t['since']} to {t['until']}", "",
+           f"{_hours(tot['minutes'])} h in {tot['entries']} entries, from `/spend` comments.", ""]
+    if tot["by_user"]:
+        out += ["| Person | Hours |", "|---|---|"]
+        out += [f"| {_cell(u)} | {_hours(m)} |" for u, m in sorted(tot["by_user"].items(), key=lambda x: -x[1])[:TOP]]
+        out.append("")
+    if tot["by_issue"]:
+        out += ["| Issue / PR | Hours |", "|---|---|"]
+        top = sorted(tot["by_issue"].items(), key=lambda x: -x[1])[:TOP]
+        out += [f"| #{_cell(i)} | {_hours(m)} |" for i, m in top]
+        out.append("")
+    if t["rejected"]:
+        out += [f"<details><summary>{len(t['rejected'])} /spend line(s) not counted</summary>", ""]
+        for r in t["rejected"][:TOP]:
+            out.append(f"- {_link('#' + str(r['issue']), r.get('url'))} by {_cell(r['user'])}: {_cell(r['reason'])}")
+        out += ["", "</details>", ""]
+    if t["truncated"]:
+        out += ["> Comment list cut at the timesheet limit; totals are incomplete. Shorten timesheet-since.", ""]
+    return out
+
+
+def _hours(minutes: int) -> str:
+    return f"{minutes / 60:.2f}"
 
 
 def render_plan(plan: dict[str, Any]) -> str:
