@@ -137,6 +137,8 @@ jobs:
 
   google-workspace-timesheet:
     # Apps Script timesheet: pure rules plus end-to-end flows against faithful fakes of the Google services.
+    needs: approval
+    if: needs.approval.outputs.approved == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -155,6 +157,8 @@ jobs:
 
   microsoft-365-timesheet:
     # Provisioning script for SharePoint lists: parsed and tested against a fake PnP site (no tenant needed).
+    needs: approval
+    if: needs.approval.outputs.approved == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
