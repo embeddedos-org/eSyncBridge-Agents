@@ -22,8 +22,9 @@ You do not need any platform or AI-provider credentials to develop or run the te
 
 ## Checks CI runs
 
-Every push and pull request runs `.github/workflows/ci.yml`. Run the same commands locally before you open a
-pull request:
+Every push to `master` runs `.github/workflows/ci.yml`. On a pull request only the workflow guard runs until a
+maintainer (or a trusted review bot) approves it; the approval starts the CI checks, and later pushes to the pull
+request run them again. Run the same commands locally before you open a pull request:
 
 ```bash
 ruff check .                  # lint, including flake8-bandit security rules (S)
@@ -51,7 +52,8 @@ CI runs the test job on Python 3.11, 3.12 and 3.13, and also builds the Docker i
   should come with a regression test that fails without the fix.
 
 Live checks against real services are opt-in and separate from the test suite: `python scripts/live_smoke.py`
-(see the "Live smoke" workflow, which a maintainer runs manually).
+(see the `smoke` job in the "Scheduled" workflow, `.github/workflows/scheduled.yml`, which a maintainer runs
+manually).
 
 ## Adding a connector
 
@@ -89,6 +91,7 @@ Every connector is **off until configured**: it must do nothing when its env var
   `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md).
 - All CI checks must pass. A maintainer reviews every pull request before it is merged.
 - Do not commit secrets, `.env` files, databases or build output. The pre-commit hooks include gitleaks.
+- Do not add GitHub Actions workflow files. This repository may only have the workflow files listed in governance/workflows.json in embeddedos-org/.github (ci.yml, pr-policy.yml, codeql.yml, scorecard.yml, scheduled.yml, release.yml, docs.yml). Add a job to one of those files; CI's workflow-guard job fails on any other file.
 
 ## Licensing of contributions
 
@@ -125,5 +128,5 @@ There is no CLA and no DCO sign-off requirement.
    version, builds the sdist and wheel, publishes them to PyPI with Trusted Publishing, pushes a multi-arch
    (amd64, arm64) image with provenance and SBOM to `ghcr.io/embeddedos-org/esyncbridge-agents` tagged `X.Y.Z`
    and `latest`, and creates a GitHub Release with the notes from `CHANGELOG.md`.
-5. Before tagging, run `gitleaks git . --redact`, and optionally the "Live smoke" workflow against a staging
-   deployment.
+5. Before tagging, run `gitleaks git . --redact`, and optionally the live smoke checks (the "Scheduled" workflow)
+   against a staging deployment.
