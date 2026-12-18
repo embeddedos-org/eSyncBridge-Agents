@@ -51,6 +51,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - API-key fingerprints in logs use salted PBKDF2 instead of SHA-256, and are computed only for valid keys.
 - Request-controlled values are made single-line before they are logged (`syncbridge/logsafe.py`).
 
+### Fixed
+- Timesheet: comments from people outside the repository that only mention `/spend` or `/time` (for
+  example an `.../timeline` link, prose about the command, a quote or a code block) are no longer listed as
+  rejected `/spend` lines in the report.
+
 ## [0.1.0] - TBD
 
 First public release. Everything is off until configured; one container runs the whole service, and several

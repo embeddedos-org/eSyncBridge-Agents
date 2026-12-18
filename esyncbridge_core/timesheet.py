@@ -112,12 +112,18 @@ def collect(client: GitHubClient, base: str, since: date, today: date, *, max_co
         where = {"user": login, "issue": issue_no, "url": c.get("html_url")}
         if user.get("type") == "Bot" or (login or "").endswith("[bot]"):
             continue
+        # The substring test above also matches prose and links ("/timeline", "the /spend command"),
+        # quoted lines and code blocks. Only a comment with an actual command line is a time entry,
+        # so parse before deciding whether an untrusted author's entry has to be reported as rejected.
+        parsed = parse_comment(body)
+        if not parsed:
+            continue
         if not allow_external and c.get("author_association") not in _TRUSTED:
             rejected.append({**where, "reason": "author is not a member or collaborator (set "
                                                 "timesheet-allow-external to accept)"})
             continue
         created = (c.get("created_at") or "")[:10]
-        for e in parse_comment(body):
+        for e in parsed:
             if "error" in e:
                 rejected.append({**where, "reason": e["error"]})
                 continue
