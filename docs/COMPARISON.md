@@ -33,7 +33,7 @@ show organizations looking for a way to connect these platforms. (Titles shown h
 | Source code available | Yes | No | No | No | No |
 | Pricing | $0 license; you pay only for your own hosting (can be $0) | "Enterprise plan with custom, sales-led pricing… No public price list and no free tier" | — | — | Solo free (1 account, up to 10 conversations); Pro per seat with a 7-day free trial; Enterprise custom pricing |
 | Data path | Platform → **your server** → platform | Via vendor | Via vendor | Via vendor | Via vendor |
-| Message bodies at rest | Not stored (ids and statuses only; failed deliveries wait in an opt-out retry queue for up to 24 h) | — | — | — | "Message content and files are never stored" (deleted on delivery, backstop within 48 h); ids and timestamps kept up to 12 months |
+| Message bodies at rest | Not stored (ids and statuses only; failed deliveries wait in an opt-out retry queue for up to 24 h) | — | — | — | Only in transit: content and files are deleted on delivery, and any copy left behind is removed within 48 h; ids and timestamps kept up to 12 months |
 | Sign-in to admin | API keys today; Google/Microsoft OIDC planned | "Google sign-in + MFA" | — | — | Inside Slack: admin settings for Slack workspace admins and the subscription owner |
 | Roles and activity logging | Audit log of admin and agent actions; roles planned | "Roles & activity logging" | — | — | Per-platform admin settings; audit trail kept 13 months, exportable per workspace under NDA |
 | Compliance documents | None (you operate it; your controls apply) | "BAA available (HIPAA)" | — | — | Penetration test (2026) summary and DPA under NDA (Enterprise); SOC 2 and ISO 27001 on the roadmap |
