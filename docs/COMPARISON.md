@@ -17,7 +17,7 @@ existence and title of the page/announcement is confirmed · **—** = not verif
 | **SyncRivo** | Commercial messaging-interoperability platform for Slack, Microsoft Teams, Google Chat, Zoom Team Chat and Webex | [syncrivo.ai](https://syncrivo.ai/en/integrations/slack-teams-google-chat), [pricing](https://syncrivo.ai/pricing) | Vendor text |
 | **Mio** | Commercial chat-interoperability product; Google announced Google Chat ↔ Slack interoperability with Mio in August 2023 | [m.io](https://www.m.io/), [Google Workspace Updates](https://workspaceupdates.googleblog.com/2023/08/google-chat-slack-interoperability-mio.html) | Page exists |
 | **Conclude Connect** | Commercial product; its page is the target of a "slack to teams" search ad, so it presumably connects Slack and Teams (not checked on the page) | [conclude.io/product/connect](https://conclude.io/product/connect/) | Page exists |
-| **Convly** | Commercial product with a Slack ↔ Google Chat (internal) use-case page | [convly.com](https://convly.com/use-cases/slack-google-chat-internal/) | Page exists |
+| **convly** | Commercial hosted service that connects Slack with Microsoft Teams, Google Chat and WhatsApp (direct messages, group chats, meeting chats, Google Chat spaces), acting with each user's own account through delegated OAuth | [convly.com](https://convly.com/), [Slack ↔ Teams](https://convly.com/use-cases/slack-teams-internal/), [Slack ↔ Google Chat](https://convly.com/use-cases/slack-google-chat-internal/), [Slack ↔ WhatsApp](https://convly.com/use-cases/slack-whatsapp/), [security](https://convly.com/security/) | Vendor text |
 | **Build it yourself** | Your own bots/webhooks per platform pair | — | n/a |
 
 The need is real and recurring. Community threads such as
@@ -27,29 +27,31 @@ show organizations looking for a way to connect these platforms. (Titles shown h
 
 ## 2. Model, cost and control
 
-| | eSyncBridge-Agents | SyncRivo | Mio | Conclude Connect | Convly |
+| | eSyncBridge-Agents | SyncRivo | Mio | Conclude Connect | convly |
 |---|---|---|---|---|---|
-| Delivery model | Self-hosted, one container | Hosted SaaS; "US hosting on Google Cloud" | — | — | — |
+| Delivery model | Self-hosted, one container | Hosted SaaS; "US hosting on Google Cloud" | — | — | Hosted SaaS; "All customer data is processed and stored in AWS US East (Ohio)" |
 | Source code available | Yes | No | No | No | No |
-| Pricing | $0 license; you pay only for your own hosting (can be $0) | "Enterprise plan with custom, sales-led pricing… No public price list and no free tier" | — | — | — |
+| Pricing | $0 license; you pay only for your own hosting (can be $0) | "Enterprise plan with custom, sales-led pricing… No public price list and no free tier" | — | — | Solo free (1 account, up to 10 conversations); Pro per seat with a 7-day free trial; Enterprise custom pricing |
 | Data path | Platform → **your server** → platform | Via vendor | Via vendor | Via vendor | Via vendor |
-| Message bodies at rest | Not stored (ids and statuses only; failed deliveries wait in an opt-out retry queue for up to 24 h) | — | — | — | — |
-| Sign-in to admin | API keys today; Google/Microsoft OIDC planned | "Google sign-in + MFA" | — | — | — |
-| Roles and activity logging | Audit log of admin and agent actions; roles planned | "Roles & activity logging" | — | — | — |
-| Compliance documents | None (you operate it; your controls apply) | "BAA available (HIPAA)" | — | — | — |
-| Support | Community (GitHub issues) | "Customer success contact" | — | — | — |
+| Message bodies at rest | Not stored (ids and statuses only; failed deliveries wait in an opt-out retry queue for up to 24 h) | — | — | — | "Message content and files are never stored" (deleted on delivery, backstop within 48 h); ids and timestamps kept up to 12 months |
+| Sign-in to admin | API keys today; Google/Microsoft OIDC planned | "Google sign-in + MFA" | — | — | Inside Slack: admin settings for Slack workspace admins and the subscription owner |
+| Roles and activity logging | Audit log of admin and agent actions; roles planned | "Roles & activity logging" | — | — | Per-platform admin settings; audit trail kept 13 months, exportable per workspace under NDA |
+| Compliance documents | None (you operate it; your controls apply) | "BAA available (HIPAA)" | — | — | Penetration test (2026) summary and DPA under NDA (Enterprise); SOC 2 and ISO 27001 on the roadmap |
+| Support | Community (GitHub issues) | "Customer success contact" | — | — | Email (Solo), Slack (Pro), priority Slack and account manager (Enterprise) |
 | Lock-in | None: your apps, your data, open code | Vendor contract | Vendor | Vendor | Vendor |
 
-Sources: SyncRivo cells quote its pricing/plan page text as it appeared in search results; all other vendor cells
-are unverified.
+Sources: SyncRivo cells quote its pricing/plan page text as it appeared in search results; convly cells come from its
+[pricing](https://convly.com/pricing/), [security](https://convly.com/security/) and
+[admin settings](https://convly.com/help/admin-settings/) pages; all other vendor cells are unverified.
 
 ## 3. Platform coverage
 
-| Platform | eSyncBridge-Agents | SyncRivo | Mio | Conclude Connect | Convly |
+| Platform | eSyncBridge-Agents | SyncRivo | Mio | Conclude Connect | convly |
 |---|---|---|---|---|---|
 | Slack | ✅ | ✅ | ✅ (Google Chat ↔ Slack announced by Google) | ✅ ² | ✅ |
-| Microsoft Teams | ✅ | ✅ | — | ✅ ² | — |
+| Microsoft Teams | ✅ | ✅ | — | ✅ ² | ✅ direct messages, group chats and meeting chats |
 | Google Chat | ⚠️ messages that @mention the app ¹ | ✅ | ✅ | — | ✅ |
+| WhatsApp | ❌ | — | — | — | ✅ |
 | Webex | ⚠️ messages that @mention the bot ¹ | ✅ | — | — | — |
 | Zoom Team Chat | ⚠️ experimental | ✅ | — | — | — |
 | Outlook mail | ✅ email ↔ chat (chat → email to allow-listed recipients) | — | — | — | — |
