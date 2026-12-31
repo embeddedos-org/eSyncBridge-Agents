@@ -1,5 +1,12 @@
 name: CodeQL
 
+# CodeQL code scanning for this repository.
+# governance/workflows.json in embeddedos-org/.github limits this repository to a fixed set of workflow files; add a
+# job to an existing file instead of adding a file.
+#
+# Pull requests are scanned only after an approving review (the approval job, as in ci.yml); pushes to master, the
+# weekly schedule and manual runs are not gated.
+#
 # Advanced CodeQL setup. Code scanning "default setup" is not enabled for this repository; if you enable it
 # later, delete this workflow (GitHub rejects advanced-setup uploads while default setup is on).
 
@@ -8,6 +15,9 @@ on:
     branches: [master]
   pull_request:
     branches: [master]
+    types: [opened, synchronize, reopened, ready_for_review]
+  pull_request_review:
+    types: [submitted]
   schedule:
     - cron: "27 4 * * 1"  # weekly, Monday 04:27 UTC
   workflow_dispatch:
@@ -15,9 +25,30 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # A review that is not an approval starts a run whose jobs all skip; give it its own group so it never cancels a
+  # scan that is in progress.
+  group: codeql-${{ github.event.pull_request.number || github.ref }}${{ github.event_name == 'pull_request_review' && github.event.review.state != 'approved' && format('-review-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
+
 jobs:
+  # CI/CD gate: 'true' for every non-pull-request event, and for a pull request with an approving review.
+  approval:
+    if: github.event_name != 'pull_request_review' || github.event.review.state == 'approved'
+    # The gate reads the pull request's reviews; a called workflow cannot have more permissions than its caller
+    # grants.
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: embeddedos-org/.github/.github/workflows/reusable-approval-gate.yml@master
+
   analyze:
     name: Analyze (${{ matrix.language }})
+    needs: approval
+    # pull_request_review has no branch filter; scan reviewed pull requests into master only, like pull_request.
+    if: >-
+      needs.approval.outputs.approved == 'true'
+      && (github.event_name != 'pull_request_review' || github.event.pull_request.base.ref == 'master')
     runs-on: ubuntu-latest
     permissions:
       contents: read

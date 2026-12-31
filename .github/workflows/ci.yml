@@ -1,16 +1,52 @@
 name: CI
 
+# Every push and pull-request check for this repository lives in this file: lint, type check, tests (sqlite and
+# PostgreSQL), the GitHub Action run against this repository, dependency audit, the Docker build-and-run smoke test,
+# and the workflow guard. release.yml calls this workflow (workflow_call) so a release runs exactly these checks
+# before publishing.
+# governance/workflows.json in embeddedos-org/.github limits this repository to a fixed set of workflow files; add a
+# job to an existing file instead of adding a file.
+#
+# Pull requests get CI/CD only after review. On a pull request only the workflow guard runs until the pull request
+# has an approving review from a maintainer or a trusted review bot (see reusable-approval-gate.yml in
+# embeddedos-org/.github); the approval itself (pull_request_review) then starts the CI/CD jobs, and later pushes to
+# an approved pull request run them again. Pushes, manual runs and release.yml's call are not gated.
+#
+# Pushes run only on master; a feature branch is checked through its pull request.
+
 on:
   push:
+    branches: [master]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  pull_request_review:
+    types: [submitted]
   workflow_dispatch:
   workflow_call:  # release.yml runs exactly these checks before publishing
 
 permissions:
   contents: read
 
+concurrency:
+  # A review that is not an approval starts a run whose jobs all skip; give it its own group so it never cancels a
+  # CI run that is in progress.
+  group: ci-${{ github.event.pull_request.number || github.ref }}${{ github.event_name == 'pull_request_review' && github.event.review.state != 'approved' && format('-review-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
+
 jobs:
+  # CI/CD gate: 'true' for every non-pull-request event, and for a pull request with an approving review.
+  approval:
+    if: github.event_name != 'pull_request_review' || github.event.review.state == 'approved'
+    # The gate reads the pull request's reviews; a called workflow cannot have more permissions than its caller
+    # grants.
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: embeddedos-org/.github/.github/workflows/reusable-approval-gate.yml@master
+
   test:
+    needs: approval
+    if: needs.approval.outputs.approved == 'true'
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -29,6 +65,8 @@ jobs:
 
   postgres:
     # The PostgreSQL backend (DATABASE_URL) is tested against a real server; the sqlite-only `test` job skips it.
+    needs: approval
+    if: needs.approval.outputs.approved == 'true'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -57,6 +95,8 @@ jobs:
   action:
     # Runs this repository's GitHub Action (action.yml at the root) for real against this repository with a
     # read-only token, exactly as a Marketplace user would.
+    needs: approval
+    if: needs.approval.outputs.approved == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -97,6 +137,8 @@ jobs:
 
   google-workspace-timesheet:
     # Apps Script timesheet: pure rules plus end-to-end flows against faithful fakes of the Google services.
+    needs: approval
+    if: needs.approval.outputs.approved == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -115,6 +157,8 @@ jobs:
 
   microsoft-365-timesheet:
     # Provisioning script for SharePoint lists: parsed and tested against a fake PnP site (no tenant needed).
+    needs: approval
+    if: needs.approval.outputs.approved == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -129,6 +173,8 @@ jobs:
           ./microsoft-365/timesheet/tests/Deploy.Tests.ps1
 
   security:
+    needs: approval
+    if: needs.approval.outputs.approved == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -146,6 +192,8 @@ jobs:
           pip-audit -r services/audit_ingest/requirements.txt
 
   docker:
+    needs: approval
+    if: needs.approval.outputs.approved == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -163,3 +211,8 @@ jobs:
           docker exec esb python -c "import psycopg, psycopg_pool"  # image can use DATABASE_URL
       - if: always()
         run: docker logs esb || true
+
+  # Fails when .github/workflows/ holds a file that governance/workflows.json in embeddedos-org/.github does not
+  # allow. Runs on every pull request, approved or not, and every push; not again for a review.
+  workflow-guard:
+    uses: embeddedos-org/.github/.github/workflows/reusable-workflow-guard.yml@master

@@ -9,3 +9,4 @@
 /requirements.lock      @srpatcha
 /pyproject.toml         @srpatcha
 /SECURITY.md            @srpatcha
+/.github/workflows/  @srpatcha
