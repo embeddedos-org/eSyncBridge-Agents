@@ -174,3 +174,24 @@ def test_cli_writes_timesheet_csv(tmp_path, monkeypatch):
     assert json.loads((tmp_path / "i.json").read_text())["repositories"][0]["summary"]["timesheet_minutes"] == 120
     assert cli.main(["inventory", "--repo", "o/r", "--out", str(tmp_path / "i.json"),
                      "--timesheet-csv", str(out)]) == 2  # csv without the section
+
+
+def test_collect_ignores_untrusted_comments_without_a_command_line():
+    # "/time" and "/spend" also occur inside links and prose. Comments like these hold no time entry, so an
+    # outside contributor writing them must not appear in the "not counted" list.
+    sheet, _ = run_collect([
+        comment(1, "See https://github.com/o/r/issues/7/timeline for the history", login="stranger", assoc="NONE"),
+        comment(2, "How do I use the /spend command?", login="stranger", assoc="NONE"),
+        comment(3, "> /spend 2h\nquoting the entry above", login="stranger", assoc="CONTRIBUTOR"),
+        comment(4, "```\n/spend 1h\n```", login="stranger", assoc="NONE"),
+    ])
+    assert sheet["entries"] == [] and sheet["rejected"] == []
+
+
+def test_collect_still_rejects_untrusted_command_lines():
+    sheet, _ = run_collect([
+        comment(1, "Thanks!\n/spend 1h", login="stranger", assoc="NONE"),
+        comment(2, "/spend lots", login="stranger", assoc="NONE"),
+    ])
+    assert sheet["entries"] == []
+    assert [r["reason"].startswith("author is not a member") for r in sheet["rejected"]] == [True, True]
